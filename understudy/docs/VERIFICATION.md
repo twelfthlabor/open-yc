@@ -107,7 +107,4 @@ and covered by a test.
 - The dashboard on a real phone. It was checked at 390 px with Chrome DevTools viewport emulation:
   no tab (Calls, State, Faults with a rule added, Snapshots, Checks) scrolls the page sideways, and
   the fault table scrolls inside its own box.
-- The CI matrix hasn't run on GitHub (nothing is pushed). Its steps (`npm ci`, typecheck, test,
-  build, build:lib, `--help`) all passed locally from a clean install on Windows with Node 24.11.1.
-  Ubuntu, macOS and Node 22 are untested.
 - No Docker Compose file: Docker isn't installed on the machine this was built on.
