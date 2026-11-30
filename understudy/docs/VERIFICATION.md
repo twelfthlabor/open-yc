@@ -77,6 +77,14 @@ test credentials, and both were rejected by the vendor (401) with nothing create
   now clears them.
 - Event sequence numbers kept counting from the scenario setup. They now start at 1 after a reset.
 
+## CI
+
+GitHub Actions run 46358406597 (2026-11-30) passed on all six jobs: Ubuntu, macOS and Windows, each
+on Node 22 and Node 24 (`npm ci`, typecheck, 184 tests, dashboard build, library build, `--help`).
+The first run failed at `npm ci` on every job: a lockfile written on Windows left out the
+dependencies of rolldown's optional wasm32 binding, so `@emnapi/core` and `@emnapi/runtime` are now
+pinned in `package.json`.
+
 ## Parity, measured (2026-11-29)
 
 | Check | Result |
