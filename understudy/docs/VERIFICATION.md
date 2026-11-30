@@ -85,6 +85,13 @@ The first run failed at `npm ci` on every job: a lockfile written on Windows lef
 dependencies of rolldown's optional wasm32 binding, so `@emnapi/core` and `@emnapi/runtime` are now
 pinned in `package.json`.
 
+## Docker Compose
+
+On 2026-11-30, with Docker 29.9.3: `docker compose up -d --build` built the image and the service
+reported healthy 6 seconds after start. From the host, `node scripts/compose-check.mjs` found 23
+simulators on the dashboard API, loaded the dashboard page, listed 3 customers through the Stripe
+SDK on port 4011, and ran a Modal Function over gRPC on port 4032.
+
 ## Parity, measured (2026-11-29)
 
 | Check | Result |
@@ -107,4 +114,3 @@ and covered by a test.
 - The dashboard on a real phone. It was checked at 390 px with Chrome DevTools viewport emulation:
   no tab (Calls, State, Faults with a rule added, Snapshots, Checks) scrolls the page sideways, and
   the fault table scrolls inside its own box.
-- No Docker Compose file: Docker isn't installed on the machine this was built on.

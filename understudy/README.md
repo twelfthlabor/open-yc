@@ -34,6 +34,17 @@ Each simulator starts in a scenario with realistic data: a coffee subscription s
 small team on Slack, a repo with issues and an open pull request on GitHub. Use `--empty` for
 blank ones, or `--scenario stripe=empty`.
 
+## Run it in Docker
+
+```
+docker compose up -d --build     # dashboard on http://localhost:4010, simulators on 4011 to 4033
+node scripts/compose-check.mjs   # smoke test from the host with the official SDKs
+```
+
+From another service in the same compose file, use `http://understudy:<port>`. The container
+listens on all interfaces, which turns off the loopback Host check, so publish its ports only where
+you would expose a test server.
+
 ## Point your code at it
 
 Use the vendor's own SDK and change only the base URL:
