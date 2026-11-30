@@ -1,0 +1,243 @@
+{
+ "run_at": "2026-11-29T22:17:53.172Z",
+ "summary": [
+  {
+   "key": "github spec",
+   "checks": 1491,
+   "passed": 1491,
+   "percent": 100
+  },
+  {
+   "key": "github live",
+   "checks": 654,
+   "passed": 651,
+   "percent": 99.5
+  },
+  {
+   "key": "kalshi live",
+   "checks": 203,
+   "passed": 197,
+   "percent": 97
+  }
+ ],
+ "probes": [
+  {
+   "vendor": "github",
+   "name": "get a repository",
+   "kind": "spec",
+   "checks": 207,
+   "passed": 207,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "get a repository",
+   "kind": "live",
+   "checks": 105,
+   "passed": 104,
+   "failures": [
+    {
+     "path": "$.permissions",
+     "problem": "is returned by the simulator but not by the real API"
+    }
+   ]
+  },
+  {
+   "vendor": "github",
+   "name": "list issues",
+   "kind": "spec",
+   "checks": 382,
+   "passed": 382,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list issues",
+   "kind": "live",
+   "checks": 69,
+   "passed": 69,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "get an issue",
+   "kind": "spec",
+   "checks": 111,
+   "passed": 111,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "get an issue",
+   "kind": "live",
+   "checks": 63,
+   "passed": 61,
+   "failures": [
+    {
+     "path": "$.draft",
+     "problem": "is returned by the real API but not by the simulator"
+    },
+    {
+     "path": "$.pull_request",
+     "problem": "is returned by the real API but not by the simulator"
+    }
+   ]
+  },
+  {
+   "vendor": "github",
+   "name": "list pull requests",
+   "kind": "spec",
+   "checks": 617,
+   "passed": 617,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list pull requests",
+   "kind": "live",
+   "checks": 321,
+   "passed": 321,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "get a user",
+   "kind": "spec",
+   "checks": 1,
+   "passed": 1,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "get a user",
+   "kind": "live",
+   "checks": 34,
+   "passed": 34,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list labels",
+   "kind": "spec",
+   "checks": 58,
+   "passed": 58,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list labels",
+   "kind": "live",
+   "checks": 11,
+   "passed": 11,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list branches",
+   "kind": "spec",
+   "checks": 34,
+   "passed": 34,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list branches",
+   "kind": "live",
+   "checks": 7,
+   "passed": 7,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list issue comments",
+   "kind": "spec",
+   "checks": 81,
+   "passed": 81,
+   "failures": []
+  },
+  {
+   "vendor": "github",
+   "name": "list issue comments",
+   "kind": "live",
+   "checks": 44,
+   "passed": 44,
+   "failures": []
+  },
+  {
+   "vendor": "kalshi",
+   "name": "exchange status",
+   "kind": "live",
+   "checks": 11,
+   "passed": 11,
+   "failures": []
+  },
+  {
+   "vendor": "kalshi",
+   "name": "list open markets",
+   "kind": "live",
+   "checks": 51,
+   "passed": 49,
+   "failures": [
+    {
+     "path": "$.markets[0].custom_strike",
+     "problem": "is returned by the real API but not by the simulator"
+    },
+    {
+     "path": "$.markets[0].primary_participant_key",
+     "problem": "is returned by the real API but not by the simulator"
+    }
+   ]
+  },
+  {
+   "vendor": "kalshi",
+   "name": "get a market",
+   "kind": "live",
+   "checks": 49,
+   "passed": 47,
+   "failures": [
+    {
+     "path": "$.market.custom_strike",
+     "problem": "is returned by the real API but not by the simulator"
+    },
+    {
+     "path": "$.market.primary_participant_key",
+     "problem": "is returned by the real API but not by the simulator"
+    }
+   ]
+  },
+  {
+   "vendor": "kalshi",
+   "name": "market order book",
+   "kind": "live",
+   "checks": 8,
+   "passed": 8,
+   "failures": []
+  },
+  {
+   "vendor": "kalshi",
+   "name": "list events",
+   "kind": "live",
+   "checks": 19,
+   "passed": 19,
+   "failures": []
+  },
+  {
+   "vendor": "kalshi",
+   "name": "get an event",
+   "kind": "live",
+   "checks": 65,
+   "passed": 63,
+   "failures": [
+    {
+     "path": "$.event.product_metadata",
+     "problem": "is returned by the real API but not by the simulator"
+    },
+    {
+     "path": "$.markets[0].custom_strike",
+     "problem": "is returned by the real API but not by the simulator"
+    }
+   ]
+  }
+ ],
+ "notes": []
+}

@@ -1,0 +1,30 @@
+name: understudy
+on:
+  push:
+    paths: ["understudy/**", ".github/workflows/understudy.yml"]
+  pull_request:
+    paths: ["understudy/**", ".github/workflows/understudy.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ["22", "24"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: understudy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: understudy/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:lib
+      - run: node lib/cli.js --help
