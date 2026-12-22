@@ -129,12 +129,11 @@ This lets you slice usage, cost and findings by team, user or app.
 
 aiwarden prices token counts from a table in `src/aiwarden/pricing.py`. The table is dated
 (`PRICES_AS_OF`) and must be updated by hand when list prices change.
-- Prices for current Anthropic models come from Anthropic's model table, as cached on
-  2026-10-06.
-- Prices for older Claude models (Sonnet 4.5, Opus 4.1 and others), OpenAI and Google were
-  not checked against the providers' pricing pages. They are marked unverified, and
-  `aiwarden usage` says so.
-- A model with no price is listed as unpriced. Its cost is not guessed.
+- Claude prices were read from Anthropic's pricing page on 2026-12-22, including 1-hour cache
+  writes, fast mode and the higher Haiku 5.5 price for long prompts.
+- OpenAI and Google prices, and Claude 3.5 Haiku, were not checked against the providers' pricing
+  pages. They are marked unverified, and `aiwarden usage` says so.
+- A newer version of a model never borrows the older one's price. A model with no price is listed as unpriced. Its cost is not guessed.
 
 Override or add prices in `config.toml`:
 
@@ -143,11 +142,11 @@ Override or add prices in `config.toml`:
 input = 3.0          # USD per million tokens
 output = 15.0
 cache_read = 0.30    # default 0.1 x input
-cache_write = 3.75   # default 1.25 x input
+cache_write = 3.75   # default 1.25 x input; 1-hour writes cost 1.6 x this
 ```
 
 The estimate is what the usage would cost at API list prices. It ignores subscriptions
-(Claude Max, ChatGPT plans), batch discounts and long-context surcharges. Reports carry
+(Claude Max, ChatGPT plans), batch discounts and the surcharge for US-only inference. Reports carry
 `cost_usd` per model, app, day and session, plus a total in `summary.cost_usd`.
 
 ## Asking questions

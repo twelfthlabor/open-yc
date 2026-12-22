@@ -160,6 +160,17 @@ def _before(ts: str | None, since: str | None) -> bool:
     return bool(since) and (not ts or ts[:10] < since)
 
 
+def _model_calls(usage: dict) -> list[dict]:
+    """The model calls behind one message. There can be several (an advisor, a fallback model), each
+    priced at its own model's rates; the message's own totals leave the other models' tokens out."""
+    steps = usage.get("iterations")
+    steps = [u for u in steps if isinstance(u, dict)] if isinstance(steps, list) else []
+    if any(u.get("type") == "fallback_message" for u in steps):
+        # shortcut: a model that declined before any output is billed only for some refusal categories; counted as free.
+        steps = [u for u in steps if u.get("output_tokens")]
+    return steps or [usage]
+
+
 def _claude_code(env: Env, acc: _Acc, since: str | None) -> None:
     seen_msgs: set[str] = set()
     seen_tools: set[str] = set()
@@ -177,10 +188,14 @@ def _claude_code(env: Env, acc: _Acc, since: str | None) -> None:
             usage = msg.get("usage")
             if isinstance(usage, dict) and mid and mid not in seen_msgs:
                 seen_msgs.add(mid)
-                acc.tokens("claude-code", s, msg.get("model"), ts, {
-                    "input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens"),
-                    "cache_read_tokens": usage.get("cache_read_input_tokens"),
-                    "cache_write_tokens": usage.get("cache_creation_input_tokens")})
+                for step in _model_calls(usage):
+                    split = step.get("cache_creation")
+                    acc.tokens("claude-code", s, step.get("model") or msg.get("model"), ts, {
+                        "input_tokens": step.get("input_tokens"), "output_tokens": step.get("output_tokens"),
+                        "cache_read_tokens": step.get("cache_read_input_tokens"),
+                        "cache_write_tokens": step.get("cache_creation_input_tokens"),
+                        "cache_write_1h_tokens": split.get("ephemeral_1h_input_tokens") if isinstance(split, dict) else 0,
+                        "fast": usage.get("speed") == "fast"})
             content = msg.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":

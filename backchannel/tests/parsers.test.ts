@@ -29,6 +29,21 @@ describe("Claude Code transcripts", () => {
     expect(parseClaude(blob, st)).toEqual([]);
     expect(parseClaude({ type: "attachment", sessionId: SID, cwd: CWD }, st)).toEqual([]);
     expect(parseClaude({ type: "assistant", sessionId: SID, isSidechain: true, cwd: CWD, message: { content: [] } }, st)).toEqual([]);
+    // An advisor call is billed to its own model and is not in the message's totals.
+    const step = (type: string, input: number, output: number, w1h = 0, w5m = 0, model?: string) => ({ type, model, input_tokens: input, output_tokens: output, cache_read_input_tokens: 0, cache_creation_input_tokens: w1h + w5m, cache_creation: { ephemeral_1h_input_tokens: w1h, ephemeral_5m_input_tokens: w5m } });
+    const advised = claudeAssistant("msg_adv", [], 3, { model: "claude-haiku-5-5", usage: { input_tokens: 4, output_tokens: 30, cache_creation_input_tokens: 90, cache_creation: { ephemeral_1h_input_tokens: 40, ephemeral_5m_input_tokens: 0 },
+      iterations: [step("message", 2, 10, 40), step("advisor_message", 5000, 700, 0, 0, "claude-opus-5-6"), step("message", 2, 20, 0, 50)] } });
+    expect(parseClaude(advised, newClaudeState()).filter((e) => e.kind === "usage").map((e) => [e.key, e.model, e.input, e.output, e.cacheWrite1h, e.cacheWrite5m])).toEqual([
+      ["claude:msg_adv", "claude-haiku-5-5", 2, 10, 40, 0],
+      ["claude:msg_adv:1", "claude-opus-5-6", 5000, 700, 0, 0],
+      ["claude:msg_adv:2", "claude-haiku-5-5", 2, 20, 0, 50],
+    ]);
+    // A model that declined before writing anything is normally not billed.
+    const fell = claudeAssistant("msg_fb", [], 3, { model: "claude-opus-4-8", usage: { input_tokens: 412, output_tokens: 264, iterations: [step("message", 535, 0, 0, 0, "claude-fable-5"), step("fallback_message", 412, 264, 0, 0, "claude-opus-4-8")] } });
+    expect(parseClaude(fell, newClaudeState()).filter((e) => e.kind === "usage").map((e) => [e.model, e.input])).toEqual([["claude-opus-4-8", 412]]);
+    // A subagent stays out of the chat, but what it spent counts.
+    const sub = { ...claudeAssistant("msg_sub", [{ type: "text", text: "Found it." }], 3, { stop: "end_turn" }), isSidechain: true };
+    expect(parseClaude(sub, st).map((e) => [e.kind, e.sessionId])).toEqual([["usage", SID]]);
   });
 
   it("reads tool calls, results, errors and the files they touch", () => {

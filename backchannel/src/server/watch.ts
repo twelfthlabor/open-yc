@@ -53,7 +53,12 @@ export class TranscriptWatcher {
     for (const project of await list(claudeProjects)) {
       const dir = join(claudeProjects, project);
       for (const f of await list(dir)) {
-        if (f.endsWith(".jsonl")) await this.consider(join(dir, f), "claude-code", sinceMs);
+        if (!f.endsWith(".jsonl")) continue;
+        await this.consider(join(dir, f), "claude-code", sinceMs);
+        // After the session's own file, because spend from a session not seen yet is dropped.
+        if (!this.tails.has(join(dir, f))) continue;
+        const sub = join(dir, f.slice(0, -".jsonl".length), "subagents");
+        for (const s of await list(sub)) if (s.endsWith(".jsonl")) await this.consider(join(sub, s), "claude-code", sinceMs);
       }
     }
     // sessions/YYYY/MM/DD/rollout-*.jsonl; only walk the days that can hold recent files.

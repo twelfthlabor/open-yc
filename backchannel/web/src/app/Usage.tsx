@@ -107,7 +107,7 @@ export function UsageView({ source }: { source: Source }) {
       {own ? (
         <p className="own-loaded" role="status">
           Your transcripts: {plural(data.files?.read ?? own.files.length, "file")} read in this tab
-          {own.skipped + (data.files?.skipped ?? 0) ? `, ${own.skipped + (data.files?.skipped ?? 0)} skipped (older than 30 days, subagent or not a transcript)` : ""}. Nothing was uploaded.{" "}
+          {own.skipped + (data.files?.skipped ?? 0) ? `, ${own.skipped + (data.files?.skipped ?? 0)} skipped (older than 30 days or not a transcript)` : ""}. Nothing was uploaded.{" "}
           <button
             type="button"
             className="linkish"

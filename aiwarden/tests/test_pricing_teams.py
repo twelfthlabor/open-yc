@@ -8,7 +8,7 @@ from aiwarden.report import build_report
 from aiwarden.usage import collect_usage
 
 from conftest import _w
-from test_usage_guard import _claude_transcript, _codex_session
+from test_usage_guard import _cc_line, _claude_transcript, _codex_session
 
 
 def test_price_lookup_matches_family_and_strips_date_suffix():
@@ -16,6 +16,62 @@ def test_price_lookup_matches_family_and_strips_date_suffix():
     assert p and p["input"] == 3.0 and p["output"] == 15.0
     assert price_for("claude-opus-5-5")["input"] == 4.0
     assert price_for("totally-unknown-model") is None
+
+
+def test_newer_version_does_not_take_an_older_models_price():
+    for model in ("claude-opus-5-9", "claude-opus-5-9-20270101", "claude-fable-6", "gpt-5.6-terra"):
+        assert price_for(model) is None, model
+    assert price_for("claude-opus-4-20250514")["input"] == 15.0
+
+
+def test_current_models_as_listed_on_2026_12_22():
+    def each(model):
+        p = price_for(model)
+        return p["input"], p["output"], p["cache_read"], p["verified"]
+    assert each("claude-opus-5-6") == (4.0, 20.0, 0.20, True)
+    assert each("claude-fable-5-2") == (8.0, 40.0, 0.20, True)
+    assert each("claude-sonnet-5-6") == each("claude-sonnet-5-5") == (2.0, 10.0, 0.10, True)
+
+
+def test_one_hour_cache_writes_cost_twice_the_input_price():
+    t = {"cache_write_tokens": 1_000_000, "cache_write_1h_tokens": 600_000}
+    assert cost_of("claude-opus-5-6", t) == pytest.approx(0.4 * 5 + 0.6 * 8)
+
+
+def test_haiku_long_prompts_and_fast_mode():
+    t = {"input_tokens": 1_000, "output_tokens": 1_000, "cache_read_tokens": 99_000}
+    assert cost_of("claude-haiku-5-5", t) == pytest.approx((1_000 * 0.1 + 1_000 * 0.5 + 99_000 * 0.01) / 1e6)
+    assert cost_of("claude-haiku-5-5", {**t, "input_tokens": 1_001}) == pytest.approx((1_001 * 0.5 + 1_000 * 2.5 + 99_000 * 0.05) / 1e6)
+    assert cost_of("claude-opus-5-6", {"input_tokens": 1_000_000, "fast": True}) == pytest.approx(8.0)
+
+
+def test_claude_code_transcript_prices_the_cache_lifetime_it_records(fake_home):
+    usage = {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 1_000_000, "speed": "standard",
+             "cache_creation": {"ephemeral_1h_input_tokens": 1_000_000, "ephemeral_5m_input_tokens": 0}}
+    _w(fake_home.home / ".claude" / "projects" / "p" / "s.jsonl",
+       _cc_line("m1", "2026-12-20T10:00:00.000Z", "claude-opus-5-6", usage, []) + "\n")
+    u = collect_usage(fake_home)
+    assert u["cost"]["total_usd"] == pytest.approx(8.0)
+    assert u["by_app"]["claude-code"]["cache_write_tokens"] == 1_000_000
+
+
+def test_each_step_of_a_message_is_priced_at_its_own_model(fake_home):
+    """An advisor call is billed to the advisor model and is not in the message's totals."""
+    def step(kind, inp, out, model=None):
+        return {"type": kind, "model": model, "input_tokens": inp, "output_tokens": out}
+    advised = {"input_tokens": 4, "output_tokens": 0, "iterations": [
+        step("message", 2, 10), step("advisor_message", 1_000_000, 0, "claude-opus-5-6"), step("message", 2, 10)]}
+    # A model that declined before writing anything is normally not billed.
+    fell_back = {"input_tokens": 0, "output_tokens": 100_000, "iterations": [
+        step("message", 1_000_000, 0, "claude-fable-5"), step("fallback_message", 0, 100_000, "claude-opus-4-8")]}
+    _w(fake_home.home / ".claude" / "projects" / "p" / "s.jsonl", "\n".join([
+        _cc_line("m1", "2026-12-20T10:00:00.000Z", "claude-haiku-5-5", advised, []),
+        _cc_line("m2", "2026-12-20T10:00:01.000Z", "claude-opus-4-8", fell_back, [])]) + "\n")
+    u = collect_usage(fake_home)
+    assert u["by_model"]["claude-opus-5-6"]["cost_usd"] == pytest.approx(4.0)
+    assert u["by_model"]["claude-haiku-5-5"]["input_tokens"] == 4
+    assert u["by_model"]["claude-opus-4-8"]["cost_usd"] == pytest.approx(2.5)
+    assert "claude-fable-5" not in u["by_model"]
 
 
 def test_claude_cost_counts_cache_reads_and_writes():

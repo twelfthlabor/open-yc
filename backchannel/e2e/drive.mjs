@@ -110,6 +110,7 @@ await page.close();
 `);
   writeFileSync(join(proj, "s1", "subagents", "agent-1.jsonl"), `${line("m2")}
 `);
+  writeFileSync(join(proj, "notes.txt"), "not a transcript");
   page = await open("/app.html#spend", { width: 1440, height: 900 });
   await page.locator(".own").waitFor({ timeout: 10_000 });
   check("#spend opens the Spend view with the own-spend picker", true);
@@ -121,8 +122,8 @@ await page.close();
   await page.locator('input[type="file"]').setInputFiles(join(root, "projects"));
   await page.locator(".own-loaded").waitFor({ timeout: 10_000 });
   const head = await page.locator(".u-head p").textContent();
-  check("own spend counts the picked transcript, not the subagent one", head?.includes("3,000 tokens across 1 session,"), head?.slice(0, 60));
-  check("own spend reports what it read", (await page.locator(".own-loaded").textContent())?.includes("1 file read in this tab, 1 skipped"));
+  check("own spend counts the picked transcript and its subagent as one session", head?.includes("6,000 tokens across 1 session,"), head?.slice(0, 60));
+  check("own spend reports what it read", (await page.locator(".own-loaded").textContent())?.includes("2 files read in this tab, 1 skipped"));
   check("picking files sends nothing over the network", sent.length === 0, sent.join(", ").slice(0, 200));
   await shot(page, "app-own-spend.png");
   await page.getByRole("button", { name: "Back to the recorded run" }).click();

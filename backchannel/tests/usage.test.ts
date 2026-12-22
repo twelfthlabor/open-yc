@@ -28,15 +28,36 @@ describe("pricing", () => {
   it("does not price a different model that shares a prefix", () => {
     expect(priceFor("gpt-5.6-terra")).toBeNull();
     expect(priceFor("claude-opus-5x")).toBeNull();
+    // A newer version is another model, and must not take an older one's price.
+    for (const id of ["claude-opus-5-9", "claude-opus-5-9-20270101", "claude-fable-6", "claude-sonnet-4-9"]) expect(priceFor(id)).toBeNull();
     expect(priceFor(undefined)).toBeNull();
   });
 
   it("prices cache writes at 1.25x (5 minutes) and 2x (1 hour) input, reads at the listed rate", () => {
     const t = { input: 0, output: 0, cacheRead: 1_000_000, cacheWrite5m: 1_000_000, cacheWrite1h: 1_000_000 };
-    // haiku-5-5: input 0.10 -> read 0.01 (0.1x), 5m write 0.125, 1h write 0.20
-    expect(costOf("claude-haiku-5-5", t)).toBeCloseTo(0.01 + 0.125 + 0.2, 10);
+    expect(costOf("claude-haiku-4-5", t)).toBeCloseTo(0.1 + 1.25 + 2, 10);
     // opus-5-5 lists its own cache read price
     expect(costOf("claude-opus-5-5", { ...t, cacheWrite5m: 0, cacheWrite1h: 0 })).toBeCloseTo(0.2, 10);
+  });
+
+  it("prices the current models as listed on 2026-12-22", () => {
+    const each = (m: string) => [priceFor(m)!.input, priceFor(m)!.output, priceFor(m)!.cacheRead];
+    expect(each("claude-opus-5-6")).toEqual([4, 20, 0.2]);
+    expect(each("claude-fable-5-2")).toEqual([8, 40, 0.2]);
+    expect(each("claude-sonnet-5-6")).toEqual([2, 10, 0.1]);
+    expect(each("claude-sonnet-5-5")).toEqual([2, 10, 0.1]);
+  });
+
+  it("charges Haiku 5.5 five times as much once a prompt, cache included, passes 100,000 tokens", () => {
+    const t = { input: 1_000, output: 1_000, cacheRead: 99_000, cacheWrite5m: 0, cacheWrite1h: 0 };
+    const short = (1_000 * 0.1 + 1_000 * 0.5 + 99_000 * 0.01) / 1e6;
+    expect(costOf("claude-haiku-5-5", t)).toBeCloseTo(short, 12);
+    expect(costOf("claude-haiku-5-5", { ...t, input: 1_001 })).toBeCloseTo((1_001 * 0.5 + 1_000 * 2.5 + 99_000 * 0.05) / 1e6, 12);
+  });
+
+  it("charges double for fast mode", () => {
+    const t = { input: 1_000_000, output: 1_000_000, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0 };
+    expect(costOf("claude-opus-5-6", { ...t, fast: true })).toBeCloseTo(48, 10);
   });
 });
 
@@ -47,7 +68,7 @@ describe("usage ledger", () => {
     l.add(usage("claude:m1", "claude-haiku-5-5"));
     const r = l.report();
     expect(r.totals.input).toBe(1_000_000);
-    expect(r.totals.costUsd).toBeCloseTo(0.1, 10);
+    expect(r.totals.costUsd).toBeCloseTo(0.5, 10); // a million-token prompt pays the long-prompt price
   });
 
   it("reports unpriced models as unpriced tokens, not as free", () => {
@@ -57,7 +78,7 @@ describe("usage ledger", () => {
     const r = l.report();
     expect(r.totals.unpriced).toBe(500);
     expect(r.byModel.find((m) => m.key === "gpt-5.6-terra")).toMatchObject({ costUsd: 0, unpriced: 500 });
-    expect(l.sessionTotals("s1").costUsd).toBeCloseTo(0.1, 10);
+    expect(l.sessionTotals("s1").costUsd).toBeCloseTo(0.5, 10); // a million-token prompt pays the long-prompt price
   });
 
   it("gives null session cost when nothing in the session has a price", () => {

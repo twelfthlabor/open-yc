@@ -10,7 +10,7 @@ export type AgentEvent =
   | { kind: "text"; sessionId: string; ts: string; text: string; final: boolean }
   | { kind: "tool"; sessionId: string; ts: string; id: string; name: string; summary: string; files: string[]; mcpServer?: string; skill?: string; command?: string; inputChars: number }
   | { kind: "tool_result"; sessionId: string; ts: string; id: string; isError: boolean; excerpt: string; chars: number; sample?: string }
-  | { kind: "usage"; sessionId: string; ts: string; key: string; model: string; provider: Provider; input: number; output: number; cacheRead: number; cacheWrite5m: number; cacheWrite1h: number; cumulative?: boolean }
+  | { kind: "usage"; sessionId: string; ts: string; key: string; model: string; provider: Provider; input: number; output: number; cacheRead: number; cacheWrite5m: number; cacheWrite1h: number; fast?: boolean; cumulative?: boolean }
   | { kind: "turn_end"; sessionId: string; ts: string; text?: string }
   | { kind: "attention"; sessionId: string; ts: string; reason: "approval" | "waiting" | "question"; text: string };
 

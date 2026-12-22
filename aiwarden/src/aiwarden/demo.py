@@ -22,7 +22,7 @@ APPS = {
     "vscode": ("VS Code + Copilot", "Microsoft", "ide"),
 }
 MODELS = {"claude-code": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "codex": ["gpt-6"], "gemini-cli": ["gemini-3-pro"]}
-PRICES = {"claude-sonnet-5-5": (3, 15), "claude-opus-5-5": (15, 75), "claude-haiku-5-5": (1, 5), "gpt-6": (2.5, 10), "gemini-3-pro": (2, 12)}
+PRICES = {"claude-sonnet-5-5": (2, 10), "claude-opus-5-5": (4, 20), "claude-haiku-5-5": (0.1, 0.5), "gpt-6": (2.5, 10), "gemini-3-pro": (2, 12)}
 SERVERS = [
     ("github", "stdio", "@modelcontextprotocol/server-github", None),
     ("postgres", "stdio", "@modelcontextprotocol/server-postgres", None),

@@ -29,6 +29,37 @@ function isSyntheticPrompt(text: string): boolean {
   return t === "" || t.startsWith("<") || t.startsWith("[Request interrupted");
 }
 
+// One event per model call. A message can hold several (an advisor, a fallback model), each priced
+// at its own model's rates; the message's own totals leave the other models' tokens out.
+function usageOf(rec: Rec, sessionId: string, ts: string): AgentEvent[] {
+  const msg = rec.message ?? {};
+  if (!msg.usage || !msg.id || !msg.model || msg.model === "<synthetic>") return [];
+  const steps: Rec[] = Array.isArray(msg.usage.iterations) && msg.usage.iterations.length ? msg.usage.iterations : [msg.usage];
+  const fellBack = steps.some((u) => u.type === "fallback_message");
+  return steps.flatMap((u, i): AgentEvent[] => {
+    // shortcut: a model that declined before any output is billed only for some refusal categories; counted as free.
+    if (fellBack && !u.output_tokens) return [];
+    const split = u.cache_creation ?? {};
+    const write1h = Number(split.ephemeral_1h_input_tokens ?? 0);
+    return [
+      {
+        kind: "usage",
+        sessionId,
+        ts,
+        key: `claude:${msg.id}${i ? `:${i}` : ""}`,
+        model: u.model ?? msg.model,
+        provider: "anthropic",
+        input: Number(u.input_tokens ?? 0),
+        output: Number(u.output_tokens ?? 0),
+        cacheRead: Number(u.cache_read_input_tokens ?? 0),
+        cacheWrite5m: split.ephemeral_5m_input_tokens != null ? Number(split.ephemeral_5m_input_tokens) : Math.max(0, Number(u.cache_creation_input_tokens ?? 0) - write1h),
+        cacheWrite1h: write1h,
+        ...(msg.usage.speed === "fast" && { fast: true }),
+      },
+    ];
+  });
+}
+
 export function parseClaude(rec: Rec, state: ClaudeState): AgentEvent[] {
   const out: AgentEvent[] = [];
   // A JSONL line can hold any JSON value; only objects are records.
@@ -42,7 +73,8 @@ export function parseClaude(rec: Rec, state: ClaudeState): AgentEvent[] {
     return out;
   }
   if (rec.type !== "user" && rec.type !== "assistant") return out;
-  if (rec.isSidechain) return out;
+  // Subagents stay out of the chat, but what they spend belongs to the session that started them.
+  if (rec.isSidechain) return rec.type === "assistant" ? usageOf(rec, sessionId, ts) : out;
 
   if (!state.announced.has(sessionId) && rec.cwd) {
     state.announced.add(sessionId);
@@ -93,25 +125,7 @@ export function parseClaude(rec: Rec, state: ClaudeState): AgentEvent[] {
       }
     }
   }
-  const u = msg.usage;
-  if (u && msg.id && model && model !== "<synthetic>") {
-    const split = u.cache_creation ?? {};
-    const write1h = Number(split.ephemeral_1h_input_tokens ?? 0);
-    const write5m = split.ephemeral_5m_input_tokens != null ? Number(split.ephemeral_5m_input_tokens) : Number(u.cache_creation_input_tokens ?? 0) - write1h;
-    out.push({
-      kind: "usage",
-      sessionId,
-      ts,
-      key: `claude:${msg.id}`,
-      model,
-      provider: "anthropic",
-      input: Number(u.input_tokens ?? 0),
-      output: Number(u.output_tokens ?? 0),
-      cacheRead: Number(u.cache_read_input_tokens ?? 0),
-      cacheWrite5m: Math.max(0, write5m),
-      cacheWrite1h: write1h,
-    });
-  }
+  out.push(...usageOf(rec, sessionId, ts));
   // Claude Code writes one API message as several records (thinking, then text), each carrying
   // the message's stop_reason. Only the record with the visible text ends the turn.
   const parts: Rec[] = Array.isArray(msg.content) ? msg.content : [];

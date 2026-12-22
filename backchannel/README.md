@@ -124,7 +124,7 @@ Replying to Codex was skipped: Codex runs a project hook only after you trust it
 - Claude Code and Codex only (no OpenCode). Local sessions only.
 - Posts are rule-based, not LLM-written. Summaries are the agent's own sentences.
 - Dictation works in the reply box, not system-wide.
-- Subagent transcripts are skipped, so sessions that spawn subagents show lower spend than they used.
+- Subagents do not post to the chat. What they spend is counted in the session that started them.
 - Replies reach an agent only through its hook. A session that started before `hooks install`, or a Codex session whose hook you haven't trusted, keeps your reply queued.
 
 ## Development

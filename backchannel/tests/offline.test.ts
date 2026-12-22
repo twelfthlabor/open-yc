@@ -16,6 +16,8 @@ const claudeLines = jsonl([
   claudeAssistant("msg_2", [{ type: "text", text: "Done." }], 5, { stop: "end_turn", model: "claude-opus-5-5" }),
 ]);
 
+const subagentLines = jsonl([{ ...claudeAssistant("msg_sub", [{ type: "text", text: "Found it." }], 3, { stop: "end_turn", model: "claude-sonnet-5-5" }), isSidechain: true }]);
+
 const codexLines = jsonl([
   codex("session_meta", { id: COD, cwd: "/home/dev/projects/site", timestamp: "2026-10-28T12:00:00.000Z" }, 0),
   codex("turn_context", { model: "gpt-5.5", cwd: "/home/dev/projects/site" }, 0),
@@ -31,9 +33,9 @@ describe("spend from dropped transcripts", () => {
     expect(agentForPath("C:\\Users\\me\\.claude\\projects\\p\\s.jsonl")).toBe("claude-code");
   });
 
-  it("skips what the local watcher skips: non-JSONL files and subagent transcripts", () => {
+  it("skips what the local watcher skips", () => {
     expect(isSkippedTranscript("projects/p/s.jsonl")).toBe(false);
-    expect(isSkippedTranscript("projects/p/1111/subagents/agent-1.jsonl")).toBe(true);
+    expect(isSkippedTranscript("projects/p/1111/subagents/agent-1.jsonl")).toBe(false);
     expect(isSkippedTranscript("projects/p/notes.json")).toBe(true);
     expect(isSkippedTranscript("sessions/2026/10/28/history.jsonl")).toBe(true);
   });
@@ -45,6 +47,9 @@ describe("spend from dropped transcripts", () => {
     mkdirSync(claudeDir, { recursive: true });
     mkdirSync(codexDir, { recursive: true });
     writeFileSync(join(claudeDir, "11111111-2222-4333-8444-555555555555.jsonl"), claudeLines);
+    const subDir = join(claudeDir, "11111111-2222-4333-8444-555555555555", "subagents");
+    mkdirSync(subDir, { recursive: true });
+    writeFileSync(join(subDir, "agent-1.jsonl"), subagentLines);
     writeFileSync(join(codexDir, `rollout-2026-10-28T12-00-00-${COD}.jsonl`), codexLines);
 
     const store = new Store({ introduce: false });
@@ -53,10 +58,12 @@ describe("spend from dropped transcripts", () => {
     await watcher.readAll();
     const fromDisk = store.usageReport();
 
+    // A folder can list the subagent's file before the session that started it.
     const fromDrop = usageFromTranscripts([
+      { path: "projects/-home-dev-projects-shop-api/11111111-2222-4333-8444-555555555555/subagents/agent-1.jsonl", text: subagentLines },
       { path: `projects/-home-dev-projects-shop-api/11111111-2222-4333-8444-555555555555.jsonl`, text: claudeLines },
       { path: `sessions/2026/10/28/rollout-2026-10-28T12-00-00-${COD}.jsonl`, text: codexLines },
-      { path: "projects/-home-dev-projects-shop-api/11111111/subagents/agent-1.jsonl", text: claudeLines },
+      { path: "projects/-home-dev-projects-shop-api/notes.json", text: "{}" },
     ]);
 
     expect(fromDrop.totals).toEqual(fromDisk.totals);
@@ -64,7 +71,10 @@ describe("spend from dropped transcripts", () => {
     expect(fromDrop.byProvider).toEqual(fromDisk.byProvider);
     expect(fromDrop.bySession.map((r) => r.total)).toEqual(fromDisk.bySession.map((r) => r.total));
     expect(fromDrop.totals.total).toBeGreaterThan(0);
-    expect(fromDrop.files).toEqual({ read: 2, skipped: 1, badLines: 0 });
+    expect(fromDrop.files).toEqual({ read: 3, skipped: 1, badLines: 0 });
+    expect(fromDisk.byModel.find((m) => m.key === "claude-sonnet-5-5")).toMatchObject({ output: 100 });
+    expect(fromDisk.bySession).toHaveLength(2);
+    expect(store.posts.some((p) => p.text.includes("Found it"))).toBe(false);
   });
 
   it("filters by day and ignores lines that are not JSON", () => {

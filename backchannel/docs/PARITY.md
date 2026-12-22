@@ -28,4 +28,4 @@ Retrieved 2026-10-28. Sources are listed in `RESEARCH.md` (S1 is the YC launch p
 
 - OpenCode transcripts.
 - A `Notification`-style hook for Codex approvals. Codex `PermissionRequest` is wired, but untested live for the trust reason in row 5.
-- Subagent (sidechain) transcripts. They are skipped for posts and for usage, so a session that spawns subagents shows lower spend than it really used.
+- Subagent (sidechain) transcripts are read for spend only. Their posts, and their MCP and skill estimates, are left out.
