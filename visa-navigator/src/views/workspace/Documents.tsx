@@ -2,7 +2,7 @@ import { ArrowRight, Eye, Loader2, ShieldCheck, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { extractDocument } from '@/api';
-import { FileDrop, prepareFile, SectionHeader, SourceLink, StatusPill } from '@/components/app/bits';
+import { FileDrop, prepareFile, SectionHeader, SourceLink, StaleSources, StatusPill } from '@/components/app/bits';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -262,6 +262,7 @@ export function Documents({ trip, route, update, jump }: PanelProps) {
         title="Documents"
         description={`${readyCount} of ${required.length} required items ready. Upload each document and it is checked against the official requirement.`}
       />
+      <StaleSources sources={route.checklist.map((item) => item.source)} />
       {route.checklist.map((item) => {
         const jumpTo = item.helper ? JUMP[item.helper] : undefined;
         return (

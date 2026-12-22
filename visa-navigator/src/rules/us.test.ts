@@ -42,6 +42,18 @@ describe('United States: visitor routes', () => {
     expect(route({ nationality: 'GBR' }).checklist.map((c) => c.id)).toContain('return_ticket');
   });
 
+  it('an ESTA for a Brunei passport lasts one year, not two', () => {
+    expect(route({ nationality: 'BRN' }).applyWindow).toContain('1 year');
+    expect(route({ nationality: 'GBR' }).applyWindow).toContain('2 years');
+  });
+
+  it('tells visitor visa applicants that a refundable bond may be asked for', () => {
+    const r = route();
+    expect(r.extraCosts?.join(' ')).toMatch(/bond of \$10,000, \$15,000 or \$20,000/);
+    expect(r.notes.join(' ')).toMatch(/commercial flight/);
+    expect(r.sources.some((s) => s.url.includes('2026-15726'))).toBe(true);
+  });
+
   it('asks ESTA travellers to confirm the Visa Waiver conditions instead of assuming them', () => {
     const r = route({ nationality: 'GBR' });
     expect(r.summary).toMatch(/if you meet/i);

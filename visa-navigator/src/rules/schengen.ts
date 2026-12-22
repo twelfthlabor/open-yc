@@ -4,7 +4,7 @@ import { monthsBetween } from './uk';
 // Who needs a Schengen visa: Regulation (EU) 2018/1806, consolidated text of 2025-12-30
 // (saved under docs/sources). Croatia-specific rules: Croatian Ministry of Foreign and European
 // Affairs (mvep.gov.hr). Fees and timing: European Commission, "Applying for a Schengen visa".
-const RETRIEVED = '2026-10-10';
+const RETRIEVED = '2026-12-22';
 const src = (label: string, url: string): Source => ({ label, url, retrievedOn: RETRIEVED });
 
 export const SCHENGEN_SOURCES = {
@@ -14,8 +14,9 @@ export const SCHENGEN_SOURCES = {
   ),
   euApply: src('European Commission: Applying for a Schengen visa', 'https://home-affairs.ec.europa.eu/policies/schengen/visa-policy/applying-schengen-visa_en'),
   mvepVisas: src('Croatian Ministry of Foreign Affairs: Visas', 'https://mvep.gov.hr/consular-information-125335/visas-180242/180242'),
+  // An embassy's page. The Beijing embassy's (mvepVisas) gives the same €70 a day and €30,000 of cover.
   mvepGeneral: src(
-    'Croatian Ministry of Foreign Affairs: General visa information (embassy page; matches the Beijing embassy on €70/day and €30,000 cover)',
+    'Croatian Ministry of Foreign Affairs: General visa information',
     'https://mvep.gov.hr/consular-information-107317-252835/general-visa-information-252837/252837',
   ),
   crovisa: src('Croatian online visa application form (CROVISA)', 'https://crovisa.mvep.hr/'),

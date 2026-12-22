@@ -9,6 +9,9 @@ const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Applic
 const OUT = path.join(import.meta.dirname, 'shots');
 mkdirSync(OUT, { recursive: true });
 
+// Trip dates are relative to today, so this test does not expire.
+const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
 // ---- MRZ builder (ICAO 9303 TD3) so each traveller gets a valid, distinct passport ----
 const val = (c) => (c === '<' ? 0 : /\d/.test(c) ? Number(c) : c.charCodeAt(0) - 55);
 const cd = (s) => String([...s].reduce((sum, c, i) => sum + val(c) * [7, 3, 1][i % 3], 0) % 10);
@@ -58,7 +61,7 @@ async function pickCountry(label, text) {
   await page.keyboard.press('Enter');
 }
 
-async function newApplication({ destination, passport, depart = '2026-12-01', ret = '2026-12-10', travellers = ['Anna'] }) {
+async function newApplication({ destination, passport, depart = day(60), ret = day(69), travellers = ['Anna'] }) {
   await home();
   const apply = page.getByRole('button', { name: `Apply for ${destination}` });
   await apply.click();
@@ -86,22 +89,28 @@ const tinyPdf = Buffer.from(
 );
 
 try {
-  // ---------- Vault ----------
   await page.goto(URL);
-  await page.getByText('Create your private vault').waitFor();
-  await shot('01-create-vault');
-  await page.getByLabel('Passphrase', { exact: true }).fill('test-passphrase-1');
-  await page.getByLabel('Confirm passphrase').fill('test-passphrase-1');
-  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.getByText('Your visa, handled').waitFor();
-  await shot('02-home', true, 2500);
+  check('A new visitor sees the home page, not a passphrase', (await page.getByLabel('Passphrase', { exact: true }).count()) === 0);
+  await shot('01-home', true, 2500);
 
   // ---------- Scenario 1: India → Croatia, two travellers (full flow) ----------
   await newApplication({ destination: 'Croatia', passport: 'India', travellers: ['Anna', 'Ben'] });
   await page.getByText('Schengen short-stay visa (type C) for Croatia').waitFor();
   check('India→Croatia needs a Schengen visa', await page.getByText('€90 for ages 12 and over, €45 for children aged 6 to under 12').isVisible());
-  await shot('03-croatia-result');
+  await shot('02-croatia-result');
+
+  // ---------- Vault: asked for only now, when there is an application to save ----------
   await page.getByRole('button', { name: 'Start this application' }).click();
+  await page.getByText('Save this in a private vault').waitFor();
+  await shot('03-create-vault');
+  await page.getByRole('button', { name: 'Back to your answer' }).click();
+  await page.getByText('Schengen short-stay visa (type C) for Croatia').waitFor();
+  check('Going back from the vault keeps the answer and both travellers', await page.getByText('2 travellers').isVisible());
+  await page.getByRole('button', { name: 'Start this application' }).click();
+  await page.getByLabel('Passphrase', { exact: true }).fill('test-passphrase-1');
+  await page.getByLabel('Confirm passphrase').fill('test-passphrase-1');
+  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.getByText('Your plan').waitFor();
   await page.waitForTimeout(1800);
   await shot('04-croatia-overview');
@@ -120,7 +129,7 @@ try {
   await fundsSection.getByLabel('Account holder').fill('ANNA SHARMA');
   await fundsSection.getByLabel('Currency (e.g. EUR)').fill('EUR');
   await fundsSection.getByLabel('Closing balance').fill('1500');
-  await fundsSection.getByLabel('Statement end date').fill('2026-10-01');
+  await fundsSection.getByLabel('Statement end date').fill(day(-5));
   await fundsSection.getByRole('button', { name: 'Check details' }).click();
   // 10 days × 2 travellers × €70 = €1,400 → pass
   await fundsSection.getByText('Verified').waitFor();
@@ -131,8 +140,8 @@ try {
   await insSection.getByLabel('Insured names (comma separated)').fill('Anna Sharma');
   await insSection.getByLabel('Medical cover amount').fill('20000');
   await insSection.getByLabel('Currency', { exact: true }).fill('EUR');
-  await insSection.getByLabel('Policy start').fill('2026-12-01');
-  await insSection.getByLabel('Policy end').fill('2026-12-10');
+  await insSection.getByLabel('Policy start').fill(day(60));
+  await insSection.getByLabel('Policy end').fill(day(69));
   await insSection.getByLabel('Territory (as worded)').fill('Schengen States');
   await insSection.getByRole('button', { name: 'Check details' }).click();
   await insSection.getByText('Problem found').waitFor();

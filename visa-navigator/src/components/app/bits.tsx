@@ -38,7 +38,6 @@ export function daysSince(iso: string, today = new Date()): number {
 }
 
 export function SourceLink({ source, className }: { source: Source; className?: string }) {
-  const stale = daysSince(source.retrievedOn) > STALE_DAYS;
   return (
     <div className={cn('text-xs text-muted-foreground', className)}>
       <a href={source.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 underline-offset-2 hover:underline">
@@ -46,8 +45,18 @@ export function SourceLink({ source, className }: { source: Source; className?: 
         <ExternalLink className="size-3" />
       </a>{' '}
       · checked {source.retrievedOn}
-      {stale && <StatusPill status="warn" className="ml-1.5">re-check: over {STALE_DAYS} days old</StatusPill>}
     </div>
+  );
+}
+
+/** One warning for a whole list of sources, so it is not repeated on every row. */
+export function StaleSources({ sources }: { sources: Source[] }) {
+  const stale = new Set(sources.filter((s) => daysSince(s.retrievedOn) > STALE_DAYS).map((s) => s.url)).size;
+  if (!stale) return null;
+  return (
+    <p className="rounded-xl bg-warning/15 px-3 py-2 text-xs text-warning-foreground dark:text-warning">
+      {stale === 1 ? '1 official page was' : `${stale} official pages were`} last checked more than {STALE_DAYS} days ago. Open the link beside a requirement to confirm it before you rely on it.
+    </p>
   );
 }
 

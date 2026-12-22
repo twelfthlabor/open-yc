@@ -45,14 +45,18 @@ export function Shell({ children, onHome }: { children: ReactNode; onHome: () =>
         <div className="glass mx-auto flex max-w-6xl items-center justify-between gap-3 rounded-2xl px-3 py-2 sm:px-4">
           <Brand onClick={onHome} />
           <div className="flex items-center gap-1.5">
-            <span className="hidden text-xs text-muted-foreground sm:inline" aria-live="polite">
-              {vault.saving ? 'Saving…' : 'Saved · encrypted on this device'}
-            </span>
+            {vault.status === 'open' && (
+              <span className="hidden text-xs text-muted-foreground sm:inline" aria-live="polite">
+                {vault.saving ? 'Saving…' : 'Saved · encrypted on this device'}
+              </span>
+            )}
             <ThemeToggle />
-            <Button variant="outline" size="sm" onClick={() => vault.lock()}>
-              <Lock />
-              Lock
-            </Button>
+            {vault.status === 'open' && (
+              <Button variant="outline" size="sm" onClick={() => vault.lock()}>
+                <Lock />
+                Lock
+              </Button>
+            )}
           </div>
         </div>
       </header>
