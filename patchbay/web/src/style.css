@@ -1,0 +1,104 @@
+/* Pale sky page, one enamel panel. Cable colours mean where a value comes from, and appear nowhere else. */
+:root {
+  --sky: #dfe9f1;
+  --white: #f8fbfd;
+  --ink: #152b42;
+  --soft: #47607a;
+  --line: #b3c5d4;
+  --enamel: #23405f;
+  --enamel-deep: #1a324c;
+  --input: #ffa53d;
+  --secret: #ff7d96;
+  --site: #74d0f0;
+  color-scheme: light;
+  font: 400 1.125rem/1.5 "Sofia Sans Semi Condensed Variable", "Arial Narrow", sans-serif;
+  color: var(--ink);
+  background: var(--sky);
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+#root { max-width: 72rem; margin: 0 auto; padding: 1.75rem 1.5rem 3rem; }
+h1, h2, h3, p, ul, ol { margin: 0; }
+ul, .steps { padding: 0; list-style: none; }
+a { color: inherit; }
+button, input, select { font: inherit; color: inherit; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+
+.mark { font-weight: 800; font-size: 1.3rem; }
+h1 { margin-top: 2.25rem; font-size: clamp(2.5rem, 6.4vw, 4.6rem); font-weight: 800; line-height: 0.98; letter-spacing: -0.02em; max-width: 17ch; text-wrap: balance; }
+.lede { margin-top: 1.25rem; font-size: 1.3rem; max-width: 62ch; }
+h2 { font-size: 1.4rem; font-weight: 700; line-height: 1.2; }
+
+.open { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.1rem; margin-top: 1.6rem; }
+.open p { color: var(--soft); }
+.primary { background: var(--ink); color: var(--white); border: 0; border-radius: 4px; padding: 0.6rem 1.2rem 0.65rem; font-weight: 700; cursor: pointer; }
+.primary:hover { background: var(--enamel); }
+.primary:active { transform: translateY(1px); }
+.primary:disabled { background: var(--line); color: var(--soft); cursor: not-allowed; }
+details { margin-top: 1rem; max-width: 68ch; }
+summary { cursor: pointer; font-weight: 600; width: fit-content; }
+details ol { padding-left: 1.4rem; margin: 0.6rem 0; }
+.problem { margin-top: 1rem; padding: 0.6rem 0.9rem; background: #ffe1e6; border-left: 5px solid #b3203f; max-width: 68ch; overflow-wrap: anywhere; }
+
+main { margin-top: 3rem; }
+.panel { position: relative; isolation: isolate; display: grid; grid-template-columns: minmax(11rem, 17rem) 1fr; gap: 0 clamp(5rem, 16vw, 13rem); margin-top: 0.8rem; padding: 2rem clamp(1rem, 3vw, 2.4rem); background: var(--enamel); color: var(--white); border-radius: 6px; box-shadow: inset 0 0 0 1px #ffffff1f, 0 3px 0 var(--enamel-deep); }
+.panel h3 { font-size: 1.05rem; font-weight: 600; color: #b9cfe2; }
+.panel small { display: block; font-size: 0.95rem; line-height: 1.2; color: #b9cfe2; overflow-wrap: anywhere; }
+.sources { position: sticky; top: 1rem; align-self: start; }
+.sources ul { margin-top: 0.9rem; display: grid; gap: 1.3rem; }
+.sources li { display: flex; align-items: center; justify-content: flex-end; gap: 0.8rem; text-align: right; font-weight: 700; font-size: 1.2rem; line-height: 1.15; }
+.sources small { font-weight: 400; }
+.plate { min-width: 0; overflow-wrap: anywhere; }
+.none { margin-top: 0.6rem; }
+.steps { display: grid; gap: 1.5rem; min-width: 0; }
+.request { display: flex; gap: 0.7rem; font-size: 1.2rem; font-weight: 600; overflow-wrap: anywhere; }
+.request b { font-weight: 800; min-width: 1ch; color: #b9cfe2; }
+/* One socket to a row, so a cable comes in from the left without crossing a label. */
+.steps ul { display: grid; gap: 0.45rem; margin-top: 0.5rem; }
+.steps ul li { position: relative; padding-left: 2.1rem; line-height: 1.35rem; overflow-wrap: anywhere; }
+.steps ul small { display: inline; margin-left: 0.6rem; }
+.steps ul .hole { position: absolute; left: 0; top: 0; }
+.hole { flex: none; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #0d1c2d; border: 0.28rem solid #c8d6e2; }
+.cables { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.cables path { fill: none; stroke: var(--c); stroke-width: 6; stroke-linecap: round; animation: plug 0.5s ease-out; }
+.cables .shade { stroke: #0d1c2d; stroke-width: 9; opacity: 0.45; }
+.input { --c: var(--input); }
+.secret { --c: var(--secret); }
+.site { --c: var(--site); }
+@keyframes plug { from { stroke-dasharray: 0 1; } to { stroke-dasharray: 1 0; } }
+.key { display: flex; flex-wrap: wrap; gap: 0.2rem 1.6rem; margin-top: 0.8rem; color: var(--soft); }
+.key span::before { content: ""; display: inline-block; width: 1.6rem; height: 0.4rem; border-radius: 1rem; background: var(--c); border: 1px solid var(--enamel); margin-right: 0.5rem; vertical-align: 0.15em; }
+
+.bench { display: grid; grid-template-columns: 1fr 1fr; gap: 2.5rem; margin-top: 3rem; }
+.bench > section { min-width: 0; }
+.requests { display: grid; margin: 0.6rem 0 2rem; max-height: 17rem; overflow: auto; }
+.requests label, .values label:first-child { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.25rem 0.2rem; cursor: pointer; overflow-wrap: anywhere; }
+.requests label:has(:checked) { font-weight: 700; }
+.requests span, .values span { min-width: 0; }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--ink); width: 1.05rem; height: 1.05rem; flex: none; }
+.values { margin-top: 0.6rem; }
+.values li + li { border-top: 1px solid var(--line); }
+.values .field { margin: 0 0 0.6rem 1.9rem; }
+.field { display: flex; align-items: center; gap: 0.5rem; }
+.field input, .field select { background: var(--white); border: 1px solid var(--soft); border-radius: 4px; padding: 0.35rem 0.6rem; min-width: 0; }
+pre { margin: 0.6rem 0 0; padding: 1rem; max-height: 27rem; overflow: auto; background: var(--white); border: 1px solid var(--line); border-radius: 4px; font: 0.9rem/1.5 ui-monospace, Consolas, monospace; }
+
+.finish { margin-top: 3rem; padding-top: 2rem; border-top: 3px solid var(--ink); }
+.fields { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; margin: 1rem 0 1.4rem; }
+.fields .field { flex-direction: column; align-items: stretch; gap: 0.2rem; }
+.fields .wide { flex: 1 1 20rem; }
+.finish .primary { margin-top: 1rem; }
+.notes { max-width: 75ch; display: grid; gap: 0.5rem; padding-left: 1.1rem; list-style: disc; }
+footer { margin-top: 4rem; color: var(--soft); max-width: 75ch; }
+.drop { position: fixed; inset: 0; display: grid; place-items: center; background: #152b42e6; color: var(--white); font-size: 2rem; font-weight: 700; }
+
+@media (max-width: 46rem) {
+  .panel { grid-template-columns: 1fr; gap: 2rem; }
+  .sources { position: static; }
+  .sources li { flex-direction: row-reverse; justify-content: flex-end; text-align: left; }
+  /* Too narrow for cables. The sockets still say where each value comes from, and keep its colour. */
+  .cables { display: none; }
+  .hole { background: var(--c); }
+  .bench { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .cables path { animation: none; } }

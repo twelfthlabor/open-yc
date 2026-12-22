@@ -11,6 +11,7 @@ companies they are modeled on. Company names appear only to describe the product
 |---|---|---|---|---|
 | [aiwarden](./aiwarden) | [aiwarden-gamma.vercel.app](https://aiwarden-gamma.vercel.app) (read-only demo fleet) | Traceforce (YC S26), "CrowdStrike for AI agents" | Endpoint visibility and guardrails for AI apps, coding agents, MCP servers and browser AI. Inventory, risk findings, token usage and cost, pre-execution guard hooks, browser DLP extension, fleet web console, alerts and MCP scanning. | Python (stdlib), React console, MV3 extension |
 | [backchannel](./backchannel) | [backchannel-demo-ruby.vercel.app](https://backchannel-demo-ruby.vercel.app) (replay of a recorded run) | Agent FM (YC F26), "one group chat to hear and steer your coding agents" | One channel for all your Claude Code and Codex sessions: progress digests, decisions, assumptions, failing tests and blockers, read aloud if you want. Replies reach the agent through its hook. Token spend by provider, model, session and day. Verified on real agent runs. | TypeScript (Node stdlib server), React, Vite |
+| [patchbay](./patchbay) | Not deployed yet | Pomerado (YC F26), APIs and MCP servers for sites that have none | Turns a recording of you using a website into a tool agents can call over MCP or HTTP. Finds the needed requests, fetches fresh tokens each run, keeps passwords out of the file and reports when the site changes. No model or key. | TypeScript (Node), React, Vite |
 | [visa-navigator](./visa-navigator) | [visa-ai-application.vercel.app](https://visa-ai-application.vercel.app) | Veeza AI (YC F26), AI tourist visa service | Plans and prepares tourist visa applications: requirement checklists from official sources, filled forms, cover letter, itinerary, document checks, appointment help and a reviewer packet. Encrypted on your device. | TypeScript, React, Vite |
 
 ## Layout
@@ -18,6 +19,7 @@ companies they are modeled on. Company names appear only to describe the product
 ```
 aiwarden/          python package, web console, browser extension   (cd aiwarden && pip install -e ".[dev]" && pytest)
 backchannel/       local server, hook, web app                       (cd backchannel && npm install && npm test)
+patchbay/          command line, MCP and HTTP server, web page       (cd patchbay && npm install && npm test)
 visa-navigator/    web app                               (cd visa-navigator && npm install && npm run dev)
 ```
 
