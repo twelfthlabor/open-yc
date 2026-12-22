@@ -19,7 +19,7 @@ def test_price_lookup_matches_family_and_strips_date_suffix():
 
 
 def test_newer_version_does_not_take_an_older_models_price():
-    for model in ("claude-opus-5-9", "claude-opus-5-9-20270101", "claude-fable-6", "gpt-5.6-terra"):
+    for model in ("claude-opus-5-9", "claude-opus-5-9-20270101", "claude-fable-6", "gpt-5.9-terra"):
         assert price_for(model) is None, model
     assert price_for("claude-opus-4-20250514")["input"] == 15.0
 
@@ -78,6 +78,17 @@ def test_claude_cost_counts_cache_reads_and_writes():
     t = {"input_tokens": 1_000_000, "output_tokens": 1_000_000, "cache_read_tokens": 1_000_000, "cache_write_tokens": 1_000_000}
     # sonnet 4.5: 3 in, 15 out, 0.30 cache read, 3.75 cache write (1.25x)
     assert cost_of("claude-sonnet-4-5", t, provider_input_includes_cache=False) == pytest.approx(3 + 15 + 0.30 + 3.75)
+
+
+def test_openai_and_google_prices_and_long_prompts():
+    assert price_for("gpt-6.2-sol")["verified"] and price_for("gemini-3.1-pro-preview")["verified"]
+    assert price_for("gpt-5.4-mini")["input"] == 0.75  # not gpt-5.4's
+    def usd(model, prompt, cached=0):
+        return cost_of(model, {"input_tokens": prompt, "cache_read_tokens": cached, "output_tokens": 100_000}, True)
+    assert usd("gpt-6.2-sol", 272_000) == pytest.approx(0.544 + 1.0)
+    assert usd("gpt-6.2-sol", 300_000, 100_000) == pytest.approx(2 * (0.2 * 2 + 0.1 * 0.10) + 1.5 * 1.0)
+    assert usd("gemini-3.1-pro-preview", 200_001) == pytest.approx(2 * 0.200001 * 2 + 1.5 * 1.2)
+    assert usd("gpt-5.4-mini", 1_000_000) == pytest.approx(0.75 + 0.45)  # one price at any length
 
 
 def test_openai_input_includes_cached_tokens():

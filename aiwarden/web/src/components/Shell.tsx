@@ -164,7 +164,7 @@ export function Shell({ current, fleet, meta, stale, theme, onTheme, onRefresh, 
         </div>
       </aside>
       <div className="main">
-        <div className="topbar">
+        <header className="topbar">
           <button className="icon-btn" type="button" aria-label="Open menu" onClick={() => setDrawer(true)}>
             <Menu size={18} />
           </button>
@@ -175,7 +175,7 @@ export function Shell({ current, fleet, meta, stale, theme, onTheme, onRefresh, 
           <button className="icon-btn" type="button" aria-label="Search or ask" onClick={() => setPalette(true)}>
             <Search size={17} />
           </button>
-        </div>
+        </header>
         <main id="main" className="page" tabIndex={-1}>
           {meta?.mode === "demo" && (
             <div className="demo-note no-print">

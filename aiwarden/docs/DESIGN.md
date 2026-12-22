@@ -40,7 +40,7 @@ only. Nobody covers discovery + activity + prevention + fleet in one tool.
 1. **Discovery** (`aiwarden scan`)
    - AI apps: installed (known install paths/config dirs) and running (processes).
    - MCP servers from: Claude Code (`~/.claude.json` user + per-project,
-     project `.mcp.json`), Claude Desktop, Cursor, Windsurf, VS Code
+     project `.mcp.json`, installed plugins), Claude Desktop, Cursor, Windsurf, VS Code
      (`mcp.json` "servers", `settings.json` "mcp.servers"), Cline,
      Gemini CLI, Codex CLI (`config.toml` `[mcp_servers.*]`), Zed (`context_servers`).
    - Claude Code skills, plugins, and installed hooks.

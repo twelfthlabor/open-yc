@@ -78,3 +78,36 @@ def test_home_as_cwd_does_not_duplicate_user_config(tmp_path):
     env = Env.for_home(tmp_path, platform="linux")  # cwd defaults to home
     _w(tmp_path / ".gemini" / "settings.json", {"mcpServers": {"s": {"command": "npx", "args": ["-y", "x"]}}})
     assert [(s.client, s.scope) for s in discover_mcp_servers(env)] == [("gemini-cli", "user")]
+
+
+def test_servers_shipped_by_claude_code_plugins(tmp_path):
+    """Plugins add MCP servers without touching any MCP config file, so they are easy to miss."""
+    from aiwarden.env import Env
+    from aiwarden.mcpscan import raw_server_config
+    from conftest import _w
+    env = Env.for_home(tmp_path, platform="linux")
+    root = tmp_path / ".claude" / "plugins"
+    browser = {"command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/server.js"], "env": {"GITHUB_TOKEN": GH_TOKEN}}
+    _w(root / "a" / ".mcp.json", {"mcpServers": {"browser": browser}})
+    _w(root / "b" / ".mcp.json", {"db": {"command": "npx", "args": ["-y", "db-mcp"]}})  # no mcpServers wrapper
+    _w(root / "c" / ".claude-plugin" / "plugin.json", {"name": "c", "mcpServers": {"inline": {"url": "https://x.example.com/mcp"}}})
+    _w(root / "d" / ".claude-plugin" / "plugin.json", {"name": "d", "mcpServers": "./conf/mcp.json"})
+    _w(root / "d" / "conf" / "mcp.json", {"mcpServers": {"elsewhere": {"command": "${CLAUDE_PLUGIN_ROOT}/run"}}})
+    _w(root / "e" / ".claude-plugin" / "plugin.json", {"name": "e", "mcpServers": "../../../outside.json"})
+    _w(tmp_path / "outside.json", {"mcpServers": {"nope": {"command": "x"}}})
+    _w(root / "installed_plugins.json", {"version": 2, "plugins": {
+        f"{k}@market": [{"scope": "user", "installPath": str(root / k)}] for k in "abcde"} | {"gone@market": [{"installPath": str(root / "gone")}], "bad": 3}})
+    _w(tmp_path / ".claude" / "settings.json", {"enabledPlugins": {"a@market": True, "b@market": False}})
+
+    got = {s.name: s for s in discover_mcp_servers(env)}
+    # Named as transcripts name them: mcp__plugin_a_browser__<tool>
+    assert set(got) == {"plugin_a_browser", "plugin_b_db", "plugin_c_inline", "plugin_d_elsewhere"}
+    assert {(s.client, s.scope) for s in got.values()} == {("claude-code", "plugin")}
+    assert [got[n].disabled for n in sorted(got)] == [False, True, False, False]
+    assert GH_TOKEN not in json.dumps([s.to_dict() for s in got.values()])
+    assert len(got["plugin_a_browser"].secrets) == 1
+    # `mcp scan --connect` starts the server from its real path
+    raw = raw_server_config(got["plugin_a_browser"])
+    assert raw["args"] == [f"{root / 'a'}/server.js"] and raw["env"] == {"GITHUB_TOKEN": GH_TOKEN}
+    assert raw_server_config(got["plugin_b_db"])["command"] == "npx"
+    assert raw_server_config(got["plugin_d_elsewhere"])["command"] == f"{root / 'd'}/run"

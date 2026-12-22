@@ -221,7 +221,9 @@ def _codex_args(p: dict) -> tuple[str, dict]:
 
 def _codex(env: Env, acc: _Acc, since: str | None) -> None:
     for path in _safe_glob(env.home / ".codex" / "sessions", "**/*.jsonl"):
-        sid, cwd, model, last_total, last_ts = path.stem, None, None, None, None
+        sid, cwd, model = path.stem, None, None
+        prev: dict = {}
+        turns: list[tuple[str | None, str | None, dict]] = []
         calls: list[tuple[str, dict, str | None]] = []
         for obj in _lines(path):
             ts = obj.get("timestamp")
@@ -233,23 +235,27 @@ def _codex(env: Env, acc: _Acc, since: str | None) -> None:
                 model = p.get("model") or model
             elif kind == "event_msg" and p.get("type") == "token_count":
                 info = p.get("info") if isinstance(p.get("info"), dict) else {}
-                if isinstance(info.get("total_token_usage"), dict):
-                    last_total, last_ts = info["total_token_usage"], ts
+                # Counts are running totals and can repeat. Each increase is one request, with its own day,
+                # model and price (which can depend on the size of that request).
+                total = info.get("total_token_usage")
+                if isinstance(total, dict):
+                    used = {out: max(0, int(total.get(k) or 0) - int(prev.get(k) or 0)) for k, out in (
+                        ("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"), ("cached_input_tokens", "cache_read_tokens"))}
+                    prev = total
+                    if any(used.values()) and not _before(ts, since):
+                        turns.append((model, ts, used))
             elif kind == "response_item" and p.get("type") in {"function_call", "local_shell_call", "custom_tool_call"}:
                 if not _before(ts, since):
                     calls.append((*_codex_args(p), ts))
-        count_tokens = bool(last_total) and not _before(last_ts, since)
-        if not calls and not count_tokens:
+        if not calls and not turns:
             continue
         s = acc.session("codex", sid, cwd)
         for name, args, ts in calls:
             acc.touch(s, ts)
             acc.tool("codex", s, name, args, ts)
-        if count_tokens:
-            acc.touch(s, last_ts)
-            acc.tokens("codex", s, model, last_ts, {
-                "input_tokens": last_total.get("input_tokens"), "output_tokens": last_total.get("output_tokens"),
-                "cache_read_tokens": last_total.get("cached_input_tokens"), "cache_write_tokens": 0})
+        for used_model, ts, used in turns:
+            acc.touch(s, ts)
+            acc.tokens("codex", s, used_model, ts, used)
 
 
 def _gemini_messages(path: Path) -> tuple[dict, list[dict]]:

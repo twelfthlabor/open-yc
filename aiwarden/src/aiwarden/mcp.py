@@ -24,7 +24,7 @@ _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 class MCPServer:
     client: str
     name: str
-    scope: str  # user | project | local
+    scope: str  # user | project | local | plugin
     config_path: str
     transport: str  # stdio | http | sse
     command: str | None = None
@@ -259,6 +259,60 @@ def _map_at(path: Path, key: str) -> Any:
     return d.get(key) if isinstance(d, dict) else None
 
 
+def tool_server_name(name: str) -> str:
+    """How Claude Code spells a server inside mcp__<server>__<tool>."""
+    return re.sub(r"[^A-Za-z0-9_-]", "_", name)
+
+
+def plugin_server_map(doc: Any) -> dict:
+    """A plugin's servers: under "mcpServers", or, in .mcp.json, sometimes the whole file."""
+    if not isinstance(doc, dict):
+        return {}
+    servers = doc.get("mcpServers", doc)
+    return servers if isinstance(servers, dict) else {}
+
+
+def plugin_root(config: Path) -> Path:
+    return next((p for p in config.parents if (p / ".claude-plugin").is_dir()), config.parent)
+
+
+def _plugin_servers(env: Env, projects: list[Path]) -> list[MCPServer]:
+    """Servers that installed Claude Code plugins bring along. No MCP config file lists them."""
+    base = env.home / ".claude"
+    installed = _map_at(base / "plugins" / "installed_plugins.json", "plugins")
+    if not isinstance(installed, dict):
+        return []
+    enabled: dict = {}
+    for d in [*projects, env.home]:  # the user's own settings are read last, so they win
+        for f in ("settings.json", "settings.local.json"):
+            got = _map_at(d / ".claude" / f, "enabledPlugins")
+            enabled |= got if isinstance(got, dict) else {}
+    found: list[MCPServer] = []
+    for key, installs in installed.items():
+        plugin = str(key).split("@", 1)[0]
+        for entry in installs if isinstance(installs, list) else []:
+            path = entry.get("installPath") if isinstance(entry, dict) else None
+            if not isinstance(path, str):
+                continue
+            root = Path(path)
+            manifest = root / ".claude-plugin" / "plugin.json"
+            declared = _map_at(manifest, "mcpServers")
+            sources = [(root / ".mcp.json", plugin_server_map(read_json(root / ".mcp.json")))]
+            for item in declared if isinstance(declared, list) else [declared]:
+                if isinstance(item, dict):
+                    sources.append((manifest, item))
+                elif isinstance(item, str):
+                    p = (root / item).resolve()
+                    if p.is_relative_to(root.resolve()):
+                        sources.append((p, plugin_server_map(read_json(p))))
+            for p, servers in sources:
+                for s in _from_map("claude-code", servers, "plugin", p, entry.get("projectPath")):
+                    s.name = tool_server_name(f"plugin_{plugin}_{s.name}")
+                    s.disabled = s.disabled or enabled.get(key) is False
+                    found.append(s)
+    return found
+
+
 def discover_mcp_servers(env: Env) -> list[MCPServer]:
     home = env.home
     projects = known_projects(env)
@@ -275,6 +329,7 @@ def discover_mcp_servers(env: Env) -> list[MCPServer]:
     for proj in projects:
         p = proj / ".mcp.json"
         found += _from_map("claude-code", _map_at(p, "mcpServers"), "project", p, str(proj))
+    found += _plugin_servers(env, projects)
 
     p = env.appdata / "Claude" / "claude_desktop_config.json"
     found += _from_map("claude-desktop", _map_at(p, "mcpServers"), "user", p)
