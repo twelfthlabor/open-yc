@@ -35,6 +35,18 @@ describe('UK rules', () => {
     expect(r.features).toEqual(expect.arrayContaining(['form', 'itinerary', 'cover_letter', 'appointment']));
   });
 
+  it('does not send people to apply for a UK visa they cannot be granted', () => {
+    for (const purpose of ['tourism', 'business', 'family', 'transit'] as const) {
+      const r = resolveRoute({ ...base, nationality: 'ERI', purpose }, TODAY);
+      expect(r.kind).toBe('restricted');
+      expect(r.fee).toBeUndefined();
+      expect(r.sources[0]!.url).toContain('appendix-v-visitor');
+    }
+    expect(resolveRoute({ ...base, nationality: 'ERI', purpose: 'work_sponsored' }, TODAY).kind).toBe('visa');
+    expect(resolveRoute({ ...base, nationality: 'AFG', purpose: 'work_sponsored' }, TODAY).kind).toBe('restricted');
+    expect(resolveRoute({ ...base, nationality: 'AFG' }, TODAY).kind).toBe('visa');
+  });
+
   it('non-national travel document needs a visa even for a Canadian', () => {
     expect(resolveRoute({ ...base, passportType: 'other' }, TODAY).kind).toBe('visa');
   });

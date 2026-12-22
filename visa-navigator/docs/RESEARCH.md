@@ -44,6 +44,8 @@ Not yet scanned: Atlys, iVisa, VisaHQ. Next step: record pricing and where licen
 ### EU entry systems
 - EES (Entry/Exit System) is fully operational since 10 April 2026, with uneven performance at border crossings.
 - ETIAS has no confirmed launch date. The Q4 2026 target was dropped by July 2026, and 2027 is now the likely start, pending a revised timeline expected in September 2026. Re-check before building any ETIAS feature.
+- Rechecked 22 December 2026: ETIAS is still not running. Press reports of a Commission document give April to June 2027; the primary document was not read.
+- UK, from 10 December 2026: visit visas must not be granted to nationals of Eritrea, with exceptions (Appendix V: Visitor, V 4.1A1 and V 4.1A2). Nationals of Afghanistan cannot apply for a Skilled Worker visa from abroad (Appendix Skilled Worker, SW 3.3).
 
 ## 4. Open questions
 - Which passport and destination corridor can the team reach 5 to 10 real applicants in? (Validation gate.)
