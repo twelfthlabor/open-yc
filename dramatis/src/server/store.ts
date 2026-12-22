@@ -2,8 +2,9 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-import type { Progress, RenderedLine } from "../core/types.ts";
-import type { Store, StoredBook, StoredLine } from "../core/library.ts";
+import type { BookStatus, Progress, RenderedLine } from "../core/types.ts";
+import type { CastedMember } from "../core/cast/voices.ts";
+import { recastBook, type Recast, type Store, type StoredBook, type StoredLine } from "../core/library.ts";
 
 interface LineRow {
   book: string;
@@ -81,8 +82,13 @@ export class SqliteStore implements Store {
     });
   }
 
-  async saveBook(book: StoredBook): Promise<void> {
+  private writeBook(book: StoredBook): void {
     this.db.prepare("UPDATE books SET owner = ?, status = ?, data = ? WHERE id = ?").run(book.owner, book.status, JSON.stringify(book), book.id);
+  }
+
+  async setStatus(id: string, status: BookStatus, error?: string): Promise<void> {
+    const book = this.bookById(id);
+    if (book) this.writeBook({ ...book, status, error });
   }
 
   private readBook(row: unknown): StoredBook | null {
@@ -91,8 +97,12 @@ export class SqliteStore implements Store {
     return { ...(JSON.parse(data) as StoredBook), owner, status };
   }
 
-  async getBook(id: string): Promise<StoredBook | null> {
+  private bookById(id: string): StoredBook | null {
     return this.readBook(this.db.prepare("SELECT owner, status, data FROM books WHERE id = ?").get(id));
+  }
+
+  async getBook(id: string): Promise<StoredBook | null> {
+    return this.bookById(id);
   }
 
   async deleteBook(id: string): Promise<void> {
@@ -115,11 +125,17 @@ export class SqliteStore implements Store {
     return (this.db.prepare("SELECT * FROM lines WHERE book = ? ORDER BY seq").all(id) as unknown as LineRow[]).map(toLine);
   }
 
-  async reassign(id: string, changes: { seq: number; character: string; confidence: number; clearAudio: boolean }[]): Promise<void> {
+  async durationMs(id: string): Promise<number> {
+    return (this.db.prepare("SELECT COALESCE(SUM(duration_ms), 0) AS total FROM lines WHERE book = ?").get(id) as { total: number }).total;
+  }
+
+  async recast(id: string, cast: CastedMember[], changes: Recast[]): Promise<void> {
     const update = this.db.prepare("UPDATE lines SET character = ?, confidence = ? WHERE book = ? AND seq = ?");
     const clear = this.db.prepare("UPDATE lines SET ready = 0, words = NULL WHERE book = ? AND seq = ?");
     const removeAudio = this.db.prepare("DELETE FROM segments WHERE book = ? AND seq = ?");
     this.tx(() => {
+      const book = this.bookById(id);
+      if (!book) return;
       for (const c of changes) {
         update.run(c.character, c.confidence, id, c.seq);
         if (c.clearAudio) {
@@ -127,17 +143,24 @@ export class SqliteStore implements Store {
           removeAudio.run(id, c.seq);
         }
       }
+      const { ready } = this.db.prepare("SELECT COUNT(*) AS ready FROM lines WHERE book = ? AND ready = 1").get(id) as { ready: number };
+      this.writeBook(recastBook(book, cast, ready));
     });
   }
 
-  async saveRender(id: string, seq: number, render: RenderedLine): Promise<void> {
+  async saveRender(id: string, seq: number, render: RenderedLine, analyzer: StoredBook["analyzer"]): Promise<boolean> {
+    let saved = false;
     this.tx(() => {
       const was = this.db.prepare("SELECT ready FROM lines WHERE book = ? AND seq = ?").get(id, seq) as { ready: number } | undefined;
-      if (!was) return;
+      const book = this.bookById(id);
+      if (!was || !book || book.analyzer !== analyzer) return;
       this.db.prepare("INSERT OR REPLACE INTO segments (book, seq, mp3) VALUES (?, ?, ?)").run(id, seq, render.mp3);
       this.db.prepare("UPDATE lines SET ready = 1, duration_ms = ?, words = ? WHERE book = ? AND seq = ?").run(render.durationMs, JSON.stringify(render.words), id, seq);
-      if (!was.ready) this.db.prepare("UPDATE books SET data = json_set(data, '$.readyLines', json_extract(data, '$.readyLines') + 1) WHERE id = ?").run(id);
+      const readyLines = book.readyLines + (was.ready ? 0 : 1);
+      this.writeBook({ ...book, readyLines, status: readyLines === book.totalLines ? "ready" : book.status });
+      saved = true;
     });
+    return saved;
   }
 
   async segment(id: string, seq: number): Promise<Uint8Array | null> {

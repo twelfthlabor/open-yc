@@ -17,6 +17,7 @@ const KEY_STORAGE = "dramatis.anthropicKey";
 class WorkerRenderer implements LineRenderer {
   status: EngineStatus = { state: "idle" };
   private worker: Worker | null = null;
+  private device = "";
   private nextId = 1;
   private waiting = new Map<number, { resolve: (r: RenderedLine) => void; reject: (e: Error) => void }>();
   private listeners = new Set<() => void>();
@@ -34,13 +35,16 @@ class WorkerRenderer implements LineRenderer {
     const worker = new Worker(new URL("./speech.worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (event: MessageEvent<Outbound>) => {
       const m = event.data;
-      if (m.type === "progress") this.set({ state: "loading", percent: m.percent });
-      else if (m.type === "ready") this.set({ state: "ready", device: m.device });
+      if (m.type === "progress") this.set({ state: "loading", percent: m.percent, megabytes: m.megabytes });
+      else if (m.type === "ready") this.set({ state: "ready", device: (this.device = m.device) });
       else {
         const pending = this.waiting.get(m.id);
         this.waiting.delete(m.id);
-        if (m.type === "done") pending?.resolve({ mp3: m.mp3, durationMs: m.durationMs, words: m.words });
-        else {
+        if (m.type === "done") {
+          // One bad line is not a broken model.
+          if (this.status.state === "failed") this.set({ state: "ready", device: this.device });
+          pending?.resolve({ mp3: m.mp3, durationMs: m.durationMs, words: m.words });
+        } else {
           this.set({ state: "failed", message: m.message });
           pending?.reject(new Error(m.message));
         }
@@ -56,7 +60,7 @@ class WorkerRenderer implements LineRenderer {
     return worker;
   }
   render(text: string, voice: string, speed: number): Promise<RenderedLine> {
-    if (this.status.state === "idle") this.set({ state: "loading", percent: 0 });
+    if (this.status.state === "idle") this.set({ state: "loading", percent: 0, megabytes: 0 });
     const worker = this.start();
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
@@ -134,16 +138,22 @@ export class HostedBackend implements Backend {
   library() {
     return this.lib.entries(OWNER);
   }
-  book(id: string): Promise<LibraryEntry | null> {
-    return this.lib.open(OWNER, id);
+  book(id: string, poll = false): Promise<LibraryEntry | null> {
+    return poll ? this.lib.peek(OWNER, id) : this.lib.open(OWNER, id);
   }
   async transcript(id: string, chapter: number) {
     return toTranscript(await this.store.chapterLines(id, chapter));
   }
   async segmentUrl(id: string, _chapter: number, seq: number) {
-    const key = `${id}/${seq}`;
+    // A line corrected by the model has new audio under the same number.
+    const key = `${id}/${seq}/${(await this.store.getBook(id))?.analyzer}`;
     const known = this.urls.get(key);
-    if (known) return known;
+    if (known) {
+      // Moves it to the end, so the line now playing is never the one revoked below.
+      this.urls.delete(key);
+      this.urls.set(key, known);
+      return known;
+    }
     const bytes = await this.store.segment(id, seq);
     if (!bytes) throw new ApiError("That line has not been generated yet.");
     const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: "audio/mpeg" }));

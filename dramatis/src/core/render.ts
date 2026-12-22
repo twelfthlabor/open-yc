@@ -14,6 +14,10 @@ export interface LineRenderer {
 const BITRATE_KBPS = 64;
 const SAMPLE_RATE = 24000;
 const SILENT_LINE_SECONDS = 0.5;
+/** Kokoro silently drops whatever follows its first 510 sounds, which is about 450 letters of prose. */
+const MAX_SPOKEN_CHARS = 280;
+/** "7" is one character but "seven" is five sounds. */
+const spokenLength = (text: string) => text.length + (text.match(/\d/g)?.length ?? 0) * 5;
 
 /** What the speech model reads: markup and typing conventions become plain words and pauses. */
 export function speakable(text: string): string {
@@ -24,6 +28,24 @@ export function speakable(text: string): string {
     .replace(/[,\s]+$/g, (m) => (m.includes(",") ? "." : ""))
     .replace(/\s+/g, " ")
     .trim();
+}
+
+/** Cuts a long line where a reader would breathe: after a sentence, else a clause, else a word. */
+export function splitForSpeech(text: string): string[] {
+  let parts = [text.trim()];
+  for (const boundary of [/(?<=[.!?…]["'”’)]*)\s+/, /(?<=[,;:—–]["'”’)]*)\s+/, /\s+/]) {
+    parts = parts.flatMap((part) => {
+      if (spokenLength(part) <= MAX_SPOKEN_CHARS) return [part];
+      const joined: string[] = [];
+      for (const piece of part.split(boundary)) {
+        const longer = joined.length ? `${joined[joined.length - 1]} ${piece}` : piece;
+        if (joined.length && spokenLength(longer) <= MAX_SPOKEN_CHARS) joined[joined.length - 1] = longer;
+        else joined.push(piece);
+      }
+      return joined;
+    });
+  }
+  return parts;
 }
 
 export function encodeMp3(pcm: Float32Array, sampleRate: number): Uint8Array {
@@ -57,8 +79,25 @@ export async function renderLine(model: SpeechModel, text: string, voice: string
     const silence = new Float32Array(Math.round(SAMPLE_RATE * SILENT_LINE_SECONDS));
     return { mp3: encodeMp3(silence, SAMPLE_RATE), durationMs: SILENT_LINE_SECONDS * 1000, words: [] };
   }
-  const { audio, sampling_rate } = await model.generate(spoken, { voice, speed });
-  return { mp3: encodeMp3(audio, sampling_rate), durationMs: Math.round((audio.length / sampling_rate) * 1000), words: alignWords(text, audio, sampling_rate) };
+  const pieces: Float32Array[] = [];
+  const words: RenderedLine["words"] = [];
+  let rate = SAMPLE_RATE;
+  let samples = 0;
+  for (const part of splitForSpeech(text)) {
+    const { audio, sampling_rate } = await model.generate(speakable(part), { voice, speed });
+    rate = sampling_rate;
+    const offsetMs = Math.round((samples / rate) * 1000);
+    for (const w of alignWords(part, audio, rate)) words.push({ ...w, startMs: w.startMs + offsetMs, endMs: w.endMs + offsetMs });
+    pieces.push(audio);
+    samples += audio.length;
+  }
+  const audio = new Float32Array(samples);
+  let at = 0;
+  for (const p of pieces) {
+    audio.set(p, at);
+    at += p.length;
+  }
+  return { mp3: encodeMp3(audio, rate), durationMs: Math.round((samples / rate) * 1000), words };
 }
 
 /** Concatenated MP3 frames play as one file, so a whole chapter can be saved without re-encoding. */

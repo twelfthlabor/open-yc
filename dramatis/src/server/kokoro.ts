@@ -1,36 +1,44 @@
-// The speech model on the server. It downloads once (about 90 MB) from Hugging Face and is then cached.
-import { join } from "node:path";
-import { renderLine, type LineRenderer, type SpeechModel } from "../core/render.ts";
-
-export const KOKORO_MODEL = "onnx-community/Kokoro-82M-v1.0-ONNX";
+// Hands lines to the speech model's thread (kokoro-worker.ts), starting it on first use.
+import { Worker } from "node:worker_threads";
+import type { LineRenderer } from "../core/render.ts";
+import type { RenderedLine } from "../core/types.ts";
+import type { Reply, Request } from "./kokoro-worker.ts";
 
 export function kokoroRenderer(dataDir: string): LineRenderer {
-  let model: Promise<SpeechModel> | null = null;
-  const load = () => {
-    model ??= (async () => {
-      const { env } = await import("@huggingface/transformers");
-      // Always use the published model, never a stray local folder of the same name.
-      env.allowLocalModels = false;
-      env.cacheDir = join(dataDir, "models");
-      const { KokoroTTS } = await import("kokoro-js");
-      const started = Date.now();
-      const tts = await KokoroTTS.from_pretrained(KOKORO_MODEL, { dtype: "q8", device: "cpu" });
-      console.log(`speech model ready in ${((Date.now() - started) / 1000).toFixed(1)}s`);
-      return {
-        generate: async (text, { voice, speed }) => {
-          const out = await tts.generate(text, { voice: voice as never, speed });
-          return { audio: out.audio as Float32Array, sampling_rate: out.sampling_rate };
-        },
-      } satisfies SpeechModel;
-    })().catch((error) => {
-      model = null;
-      throw error;
+  let worker: Worker | null = null;
+  let nextId = 1;
+  const waiting = new Map<number, { resolve: (line: RenderedLine) => void; reject: (error: Error) => void }>();
+
+  const start = () => {
+    const started = new Worker(new URL("./kokoro-worker.ts", import.meta.url), { workerData: { dataDir } });
+    started.on("message", (reply: Reply) => {
+      const caller = waiting.get(reply.id);
+      waiting.delete(reply.id);
+      // An idle model must not keep a finished script running.
+      if (!waiting.size) started.unref();
+      if ("line" in reply) caller?.resolve(reply.line);
+      else caller?.reject(new Error(reply.error));
     });
-    return model;
+    // If the thread dies, its lines fail and the next one starts a new thread.
+    const died = (error: Error) => {
+      if (worker === started) worker = null;
+      for (const caller of waiting.values()) caller.reject(error);
+      waiting.clear();
+    };
+    started.on("error", died);
+    started.on("exit", (code) => died(new Error(`the speech model's thread stopped (code ${code})`)));
+    return started;
   };
+
   return {
-    async render(text, voice, speed) {
-      return renderLine(await load(), text, voice, speed);
+    render(text, voice, speed) {
+      worker ??= start();
+      const request: Request = { id: nextId++, text, voice, speed };
+      return new Promise((resolve, reject) => {
+        waiting.set(request.id, { resolve, reject });
+        worker!.ref();
+        worker!.postMessage(request);
+      });
     },
   };
 }

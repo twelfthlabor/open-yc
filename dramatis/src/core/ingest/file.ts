@@ -82,14 +82,14 @@ function parseEpub(bytes: Uint8Array, fallbackTitle: string): ParsedBook {
   for (const ref of Array.from(opf.querySelectorAll("itemref"))) {
     const href = manifest.get(ref.getAttribute("idref") ?? "");
     if (!href) continue;
-    const path = resolvePath(dir, decodeURIComponent(href.split("#")[0]));
-    const file = files[path];
+    const raw = href.split("#")[0];
+    const file = files[resolvePath(dir, safeDecode(raw))] ?? files[resolvePath(dir, raw)];
     if (!file) continue;
     const html = strFromU8(file);
     const paragraphs = htmlToParagraphs(html);
     const words = countWords(paragraphs.join(" "));
     if (words < 30) continue; // Cover, title page or a divider.
-    if (/toc|contents|copyright|nav\./i.test(path) && !/["“]/.test(paragraphs.join(" "))) continue;
+    if (/toc|contents|copyright|nav\./i.test(raw) && !/["“]/.test(paragraphs.join(" "))) continue;
     const heading = firstHeading(html);
     const title = heading && heading.length < 90 && paragraphs.includes(heading) ? heading : `Chapter ${chapters.length + 1}`;
     if (!paragraphs.includes(title)) paragraphs.unshift(title);
@@ -97,6 +97,15 @@ function parseEpub(bytes: Uint8Array, fallbackTitle: string): ParsedBook {
   }
   if (!chapters.length) throw new InputError("No readable chapters were found in that epub.");
   return { title: meta("title") || meta("dc\\:title") || fallbackTitle, author: meta("creator") || meta("dc\\:creator"), source: "file:epub", chapters };
+}
+
+/** A file name can hold a bare percent sign, which is not valid encoding. */
+function safeDecode(href: string): string {
+  try {
+    return decodeURIComponent(href);
+  } catch {
+    return href;
+  }
 }
 
 function resolvePath(dir: string, href: string): string {

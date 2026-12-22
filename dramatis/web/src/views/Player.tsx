@@ -65,6 +65,7 @@ export function Player({ backend, id }: { backend: Backend; id: string }) {
   const lastScroll = useRef(0);
   const autoplay = useRef(true);
   const chapterRef = useRef(0);
+  const opening = useRef(0);
   const resume = useRef<number | null>(null);
 
   const transcript = useCallback((n: number) => (sample ? samples.transcript(id) : backend.transcript(id, n)), [backend, id, sample]);
@@ -80,7 +81,9 @@ export function Player({ backend, id }: { backend: Backend; id: string }) {
 
   const openChapter = useCallback(
     async (n: number, positionMs: number, play: boolean) => {
+      const turn = ++opening.current;
       const t = await transcript(n);
+      if (turn !== opening.current) return; // Another chapter was picked meanwhile.
       chapterRef.current = n;
       setChapter(n);
       setLines(t.lines);
@@ -119,9 +122,14 @@ export function Player({ backend, id }: { backend: Backend; id: string }) {
     if (sample || !book || book.status !== "generating" || !chapter) return;
     const timer = setInterval(() => {
       void (async () => {
-        const [t, entry] = await Promise.all([backend.transcript(id, chapterRef.current), backend.book(id)]);
-        setLines(t.lines);
-        engine.refresh(t.lines);
+        // The book first: polling stops once it is ready, so the script read after it has every line.
+        const n = chapterRef.current;
+        const entry = await backend.book(id, true);
+        const t = await backend.transcript(id, n);
+        if (n === chapterRef.current) {
+          setLines(t.lines);
+          engine.refresh(t.lines);
+        }
         if (entry) setBook(entry);
       })().catch(() => {});
     }, POLL_MS);
@@ -307,7 +315,7 @@ export function Player({ backend, id }: { backend: Backend; id: string }) {
 
         <main className="script" ref={scriptEl}>
           {generating && engineStatus.state === "loading" && (
-            <p className="notice" role="status">Fetching the voices, about 90 MB, the first time only: {engineStatus.percent}%</p>
+            <p className="notice" role="status">Fetching the voices{engineStatus.megabytes ? `, ${engineStatus.megabytes} MB` : ""}, the first time only: {engineStatus.percent}%</p>
           )}
           {engineStatus.state === "failed" && (
             <p className="notice error" role="alert">The voices could not start in this browser: {engineStatus.message}. Try a recent version of Chrome, Edge or Firefox.</p>

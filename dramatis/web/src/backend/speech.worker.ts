@@ -10,7 +10,7 @@ let model: Promise<SpeechModel> | null = null;
 
 type Inbound = { id: number; text: string; voice: string; speed: number };
 export type Outbound =
-  | { type: "progress"; percent: number }
+  | { type: "progress"; percent: number; megabytes: number }
   | { type: "ready"; device: string }
   | { type: "done"; id: number; mp3: Uint8Array; durationMs: number; words: { text: string; startMs: number; endMs: number }[] }
   | { type: "error"; id: number; message: string };
@@ -39,7 +39,7 @@ function load(): Promise<SpeechModel> {
         loaded += f.loaded;
         total += f.total;
       }
-      post({ type: "progress", percent: Math.min(99, Math.round((loaded / total) * 100)) });
+      post({ type: "progress", percent: Math.min(99, Math.round((loaded / total) * 100)), megabytes: Math.round(total / 1e6) });
     };
     const webgpu = await hasWebGpu();
     const device = webgpu ? "webgpu" : "wasm";

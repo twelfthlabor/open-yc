@@ -66,6 +66,11 @@ page.on("console", (m) => {
   if (m.type() === "error" && !/favicon|onnxruntime/.test(m.text())) problems.push(`console: ${m.text().slice(0, 200)}`);
 });
 page.setDefaultTimeout(30000);
+// A slow answer about the book must not leave the player with a script from before the last line.
+await page.route(/\/api\/books\/\w+\?poll=1/, async (route) => {
+  await new Promise((r) => setTimeout(r, 1200));
+  await route.continue();
+});
 
 try {
   // ---- Landing and add ----
@@ -87,6 +92,14 @@ try {
   const cues = await page.locator(".cue").allTextContents();
   check("script has speakers", ["Marta", "Mr. Crane"].every((n) => cues.includes(n)), [...new Set(cues.filter(Boolean))].join(", "));
   await page.screenshot({ path: join(shots, "02-player-start.png") });
+
+  // Recording a line must not hold up everything else the server does.
+  let slowest = 0;
+  const pinger = hosted ? null : setInterval(async () => {
+    const t = Date.now();
+    await fetch(`${base}/api/me`).catch(() => {});
+    slowest = Math.max(slowest, Date.now() - t);
+  }, 250);
 
   // Real speech: the model may need to download, so allow time.
   await page.waitForFunction(() => document.querySelector(".time")?.textContent && !/^0:00/.test(document.querySelector(".time").textContent), null, { timeout: 240000 });
@@ -126,6 +139,12 @@ try {
   // ---- Generation finishes; resume works ----
   await page.waitForFunction(() => !/generated/.test(document.querySelector(".status")?.textContent ?? ""), null, { timeout: 300000 });
   check("generation finishes", true);
+  if (pinger) {
+    clearInterval(pinger);
+    check("the server keeps answering while it records", slowest < 1500, `slowest answer ${slowest}ms`);
+  }
+  await page.waitForTimeout(500);
+  check("the finished script has every line", (await page.locator(".line.pending").count()) === 0);
   await page.screenshot({ path: join(shots, "05-finished.png") });
 
   await page.getByRole("button", { name: "Play", exact: true }).click();

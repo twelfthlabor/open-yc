@@ -1,6 +1,6 @@
 // Books, lines and listening progress, independent of where they are stored. The server backs this
 // with SQLite and the hosted app with IndexedDB.
-import type { Book, CastMember, ChapterInfo, Gender, LibraryEntry, Line, ParsedBook, Progress, RenderedLine, TimedWord, Transcript } from "./types.ts";
+import type { Book, BookStatus, CastMember, ChapterInfo, Gender, LibraryEntry, Line, ParsedBook, Progress, RenderedLine, TimedWord, Transcript } from "./types.ts";
 import { attribute, NARRATOR, type ScriptLine } from "./cast/attribute.ts";
 import { castVoices, type CastedMember } from "./cast/voices.ts";
 import { refineWithLlm, type Provider } from "./cast/llm.ts";
@@ -25,9 +25,17 @@ export interface StoredBook extends Book {
   cast: CastedMember[];
 }
 
+export interface Recast {
+  seq: number;
+  character: string;
+  confidence: number;
+  clearAudio: boolean;
+}
+
+/** Each method is one atomic step, because the listener, the generator and the model pass overlap. */
 export interface Store {
   putBook(book: StoredBook, lines: StoredLine[]): Promise<void>;
-  saveBook(book: StoredBook): Promise<void>;
+  setStatus(id: string, status: BookStatus, error?: string): Promise<void>;
   getBook(id: string): Promise<StoredBook | null>;
   deleteBook(id: string): Promise<void>;
   ownedBooks(owner: string): Promise<StoredBook[]>;
@@ -35,9 +43,12 @@ export interface Store {
   unfinishedBooks(): Promise<StoredBook[]>;
   chapterLines(id: string, chapter: number): Promise<StoredLine[]>;
   allLines(id: string): Promise<StoredLine[]>;
-  /** Replaces speakers and clears audio for the given lines. */
-  reassign(id: string, changes: { seq: number; character: string; confidence: number; clearAudio: boolean }[]): Promise<void>;
-  saveRender(id: string, seq: number, render: RenderedLine): Promise<void>;
+  /** The length of every line added up, estimated for lines without audio. */
+  durationMs(id: string): Promise<number>;
+  /** Applies the model's cast: new speakers, and no audio for lines whose voice changed. */
+  recast(id: string, cast: CastedMember[], changes: Recast[]): Promise<void>;
+  /** Saves a line, and marks the book ready with the last one. False if the book is gone or was recast since. */
+  saveRender(id: string, seq: number, render: RenderedLine, analyzer: StoredBook["analyzer"]): Promise<boolean>;
   segment(id: string, seq: number): Promise<Uint8Array | null>;
   getProgress(owner: string, id: string): Promise<Progress | null>;
   setProgress(owner: string, id: string, progress: Progress): Promise<void>;
@@ -145,6 +156,11 @@ export function chapterPlaylist(lines: StoredLine[], segmentUrl: (l: StoredLine)
   return `${out.join("\n")}\n`;
 }
 
+/** The book once the model's cast is in place, with this many lines still holding usable audio. */
+export function recastBook(book: StoredBook, cast: CastedMember[], readyLines: number): StoredBook {
+  return { ...book, cast, analyzer: "llm", readyLines, status: readyLines === book.totalLines ? "ready" : "generating" };
+}
+
 export function publicCast(cast: CastedMember[]): CastMember[] {
   return cast.map(({ speed: _speed, ...rest }) => rest);
 }
@@ -182,7 +198,7 @@ export class Library {
     const { book, lines, script } = analyze(parsed, owner);
     await this.store.putBook(book, lines);
     this.hooks.wake(book.id);
-    if (this.provider) void this.refine(book.id, script, this.provider);
+    if (this.provider) this.refine(book.id, script, this.provider).catch((error) => console.error(`speaker check failed for ${book.id}:`, error));
     return book;
   }
 
@@ -204,14 +220,10 @@ export class Library {
     const changes = existing.flatMap((l) => {
       const next = result.lines[l.seq];
       if (!next) return [];
-      const clearAudio = l.ready && voiceOf(book.cast, l.character) !== voiceOf(cast, next.speaker);
+      const clearAudio = voiceOf(book.cast, l.character) !== voiceOf(cast, next.speaker);
       return next.speaker === l.character && !clearAudio ? [] : [{ seq: l.seq, character: next.speaker, confidence: next.confidence, clearAudio }];
     });
-    await this.store.reassign(id, changes);
-    const fresh = await this.store.getBook(id);
-    if (!fresh) return;
-    const remaining = (await this.store.allLines(id)).filter((l) => l.ready).length;
-    await this.store.saveBook({ ...fresh, cast, analyzer: "llm", readyLines: remaining, status: remaining === fresh.totalLines ? "ready" : "generating" });
+    await this.store.recast(id, cast, changes);
     this.hooks.forget(id);
     this.hooks.wake(id);
   }
@@ -222,28 +234,32 @@ export class Library {
     for (const [books, relation] of [[owned, "yours"], [shared, "shared"]] as const) {
       for (const b of books) {
         const progress = await this.store.getProgress(owner, b.id);
-        const lines = await this.store.allLines(b.id);
-        list.push({ ...b, cast: publicCast(b.cast), relation, progress, durationMs: lines.reduce((n, l) => n + l.durationMs, 0) });
+        list.push({ ...b, cast: publicCast(b.cast), relation, progress, durationMs: await this.store.durationMs(b.id) });
       }
     }
     return list.sort((a, b) => (b.progress?.updatedAt ?? b.createdAt) - (a.progress?.updatedAt ?? a.createdAt));
   }
 
-  /** Reads a book. Opening someone else's link puts it on your shelf as shared. */
+  /** Opens a book. Opening someone else's link puts it on your shelf as shared. */
   async open(owner: string, id: string): Promise<LibraryEntry | null> {
-    let book = await this.store.getBook(id);
+    const book = await this.store.getBook(id);
     if (!book) return null;
     if (book.owner !== owner) await this.store.addShared(owner, id);
     // A failed book gets another try each time someone opens it.
     if (book.status === "failed") {
-      book = { ...book, status: "generating", error: undefined };
-      await this.store.saveBook(book);
+      await this.store.setStatus(id, "generating");
       this.hooks.forget(id);
       this.hooks.wake(id);
     }
-    const lines = await this.store.allLines(id);
+    return this.peek(owner, id);
+  }
+
+  /** Reads a book without side effects, so a page can poll it. */
+  async peek(owner: string, id: string): Promise<LibraryEntry | null> {
+    const book = await this.store.getBook(id);
+    if (!book) return null;
     const progress = await this.store.getProgress(owner, id);
-    return { ...book, cast: publicCast(book.cast), relation: book.owner === owner ? "yours" : "shared", progress, durationMs: lines.reduce((n, l) => n + l.durationMs, 0) };
+    return { ...book, cast: publicCast(book.cast), relation: book.owner === owner ? "yours" : "shared", progress, durationMs: await this.store.durationMs(id) };
   }
 
   async heartbeat(owner: string, id: string, chapter: number, positionMs: number, lastVoice: string, seq: number): Promise<void> {
@@ -279,8 +295,9 @@ export class MemoryStore implements Store {
     this.books.set(book.id, structuredClone(book));
     this.lines.set(book.id, structuredClone(lines));
   }
-  async saveBook(book: StoredBook): Promise<void> {
-    this.books.set(book.id, structuredClone(book));
+  async setStatus(id: string, status: BookStatus, error?: string): Promise<void> {
+    const book = this.books.get(id);
+    if (book) Object.assign(book, { status, error });
   }
   async getBook(id: string): Promise<StoredBook | null> {
     return structuredClone(this.books.get(id) ?? null);
@@ -288,6 +305,7 @@ export class MemoryStore implements Store {
   async deleteBook(id: string): Promise<void> {
     this.books.delete(id);
     this.lines.delete(id);
+    for (const key of this.segments.keys()) if (key.startsWith(`${id}/`)) this.segments.delete(key);
   }
   async ownedBooks(owner: string): Promise<StoredBook[]> {
     return [...this.books.values()].filter((b) => b.owner === owner).map((b) => structuredClone(b));
@@ -301,8 +319,13 @@ export class MemoryStore implements Store {
   async allLines(id: string): Promise<StoredLine[]> {
     return structuredClone(this.lines.get(id) ?? []);
   }
-  async reassign(id: string, changes: { seq: number; character: string; confidence: number; clearAudio: boolean }[]): Promise<void> {
-    const lines = this.lines.get(id) ?? [];
+  async durationMs(id: string): Promise<number> {
+    return (this.lines.get(id) ?? []).reduce((n, l) => n + l.durationMs, 0);
+  }
+  async recast(id: string, cast: CastedMember[], changes: Recast[]): Promise<void> {
+    const book = this.books.get(id);
+    const lines = this.lines.get(id);
+    if (!book || !lines) return;
     for (const c of changes) {
       const l = lines[c.seq];
       l.character = c.character;
@@ -313,16 +336,19 @@ export class MemoryStore implements Store {
         this.segments.delete(`${id}/${c.seq}`);
       }
     }
+    Object.assign(book, recastBook(book, cast, lines.filter((l) => l.ready).length));
   }
-  async saveRender(id: string, seq: number, render: RenderedLine): Promise<void> {
+  async saveRender(id: string, seq: number, render: RenderedLine, analyzer: StoredBook["analyzer"]): Promise<boolean> {
     const line = this.lines.get(id)?.[seq];
     const book = this.books.get(id);
-    if (!line || !book) return;
+    if (!line || !book || book.analyzer !== analyzer) return false;
     if (!line.ready) book.readyLines++;
+    if (book.readyLines === book.totalLines) book.status = "ready";
     line.ready = true;
     line.durationMs = render.durationMs;
     line.words = render.words;
     this.segments.set(`${id}/${seq}`, render.mp3);
+    return true;
   }
   async segment(id: string, seq: number): Promise<Uint8Array | null> {
     return this.segments.get(`${id}/${seq}`) ?? null;

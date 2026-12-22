@@ -61,6 +61,7 @@ export interface AppOptions {
 interface Session {
   owner: string;
   email: string | null;
+  sidHash: string;
 }
 
 export function createApp(options: AppOptions): Hono {
@@ -91,14 +92,14 @@ export function createApp(options: AppOptions): Hono {
   const session = (c: Context): Session => {
     const sid = getCookie(c, SESSION_COOKIE);
     if (sid) {
-      const row = store.db.prepare("SELECT owner, email FROM sessions WHERE sid_hash = ?").get(sha(sid)) as Session | undefined;
+      const row = store.db.prepare("SELECT owner, email, sid_hash AS sidHash FROM sessions WHERE sid_hash = ?").get(sha(sid)) as Session | undefined;
       if (row) return row;
     }
     const fresh = randomBytes(32).toString("base64url");
     const owner = `anon:${randomBytes(12).toString("hex")}`;
     store.db.prepare("INSERT INTO sessions (sid_hash, owner, email, created_at) VALUES (?, ?, NULL, ?)").run(sha(fresh), owner, Date.now());
     setCookie(c, SESSION_COOKIE, fresh, { httpOnly: true, sameSite: "Lax", secure: secure(), path: "/", maxAge: YEAR_SECONDS });
-    return { owner, email: null };
+    return { owner, email: null, sidHash: sha(fresh) };
   };
 
   // ---- Adding a book ----
@@ -129,7 +130,9 @@ export function createApp(options: AppOptions): Hono {
   app.get("/api/books", async (c) => c.json({ books: await library.entries(session(c).owner) }));
 
   app.get("/api/books/:id", async (c) => {
-    const entry = await library.open(session(c).owner, c.req.param("id"));
+    const { owner } = session(c);
+    const id = c.req.param("id");
+    const entry = c.req.query("poll") ? await library.peek(owner, id) : await library.open(owner, id);
     return entry ? c.json(entry) : c.json({ error: "That book is not here." }, 404);
   });
 
@@ -161,8 +164,12 @@ export function createApp(options: AppOptions): Hono {
     const seq = Number(c.req.param("file").replace(/\.mp3$/, ""));
     const bytes = Number.isInteger(seq) ? await store.segment(c.req.param("id"), seq) : null;
     if (!bytes) return c.json({ error: "That line has not been generated yet." }, 404);
+    // A line is recorded again when its speaker is corrected, so browsers check before reusing it.
+    const etag = `"${createHash("sha256").update(bytes).digest("base64url")}"`;
+    c.header("etag", etag);
+    c.header("cache-control", "private, no-cache");
+    if (c.req.header("if-none-match") === etag) return c.body(null, 304);
     c.header("content-type", "audio/mpeg");
-    c.header("cache-control", "private, max-age=3600");
     return c.body(bytes as never);
   });
 
@@ -202,15 +209,14 @@ export function createApp(options: AppOptions): Hono {
     const parsed = z.object({ email: z.string().email().max(254) }).safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) throw new InputError("Enter a valid email address.");
     const email = parsed.data.email.toLowerCase();
-    session(c);
+    const { sidHash } = session(c);
     const now = Date.now();
     const recent = (mailLog.get(email) ?? []).filter((t) => now - t < 60 * 60 * 1000);
     if (recent.length >= MAX_LOGIN_MAILS_PER_HOUR) return c.json({ error: "Too many sign-in emails for that address. Try again in an hour." }, 429);
     mailLog.set(email, [...recent, now]);
     const token = randomBytes(32).toString("base64url");
     store.db.prepare("DELETE FROM login_tokens WHERE expires_at < ?").run(now);
-    const sid = getCookie(c, SESSION_COOKIE) ?? "";
-    store.db.prepare("INSERT INTO login_tokens (token_hash, email, sid_hash, expires_at) VALUES (?, ?, ?, ?)").run(sha(token), email, sha(sid), now + LOGIN_TTL_MS);
+    store.db.prepare("INSERT INTO login_tokens (token_hash, email, sid_hash, expires_at) VALUES (?, ?, ?, ?)").run(sha(token), email, sidHash, now + LOGIN_TTL_MS);
     const base = options.publicUrl ?? new URL(c.req.url).origin;
     await mailer.send(email, `${base}/api/auth/verify?token=${encodeURIComponent(token)}`);
     return c.json({ ok: true });
@@ -218,12 +224,14 @@ export function createApp(options: AppOptions): Hono {
 
   app.get("/api/auth/verify", async (c) => {
     const token = c.req.query("token") ?? "";
-    const row = store.db.prepare("SELECT email, expires_at FROM login_tokens WHERE token_hash = ?").get(sha(token)) as { email: string; expires_at: number } | undefined;
+    const row = store.db.prepare("SELECT email, sid_hash, expires_at FROM login_tokens WHERE token_hash = ?").get(sha(token)) as { email: string; sid_hash: string; expires_at: number } | undefined;
     store.db.prepare("DELETE FROM login_tokens WHERE token_hash = ?").run(sha(token));
     if (!row || row.expires_at < Date.now()) return c.redirect("/login?error=expired");
     const before = session(c);
     const owner = `user:${sha(row.email).slice(0, 32)}`;
-    if (before.owner !== owner) await store.transferOwner(before.owner, owner);
+    // Only the browser that asked for the link brings its books along, and only from before it signed in.
+    // Otherwise a link sent by someone else would move your library into their account.
+    if (!before.email && before.sidHash === row.sid_hash) await store.transferOwner(before.owner, owner);
     const sid = randomBytes(32).toString("base64url");
     store.db.prepare("INSERT INTO sessions (sid_hash, owner, email, created_at) VALUES (?, ?, ?, ?)").run(sha(sid), owner, row.email, Date.now());
     const old = getCookie(c, SESSION_COOKIE);

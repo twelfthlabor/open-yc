@@ -18,6 +18,8 @@ export class Generator implements Hooks {
   private pending = new Map<string, Map<number, StoredLine>>();
   private failures = new Map<string, number>();
   private running: Promise<void> | null = null;
+  /** Counts calls to forget, so lines read from the store before one are not used after it. */
+  private forgets = 0;
   /** The book the listener touched most recently goes first. */
   private activeBook: string | null = null;
   onLine: ((bookId: string, seq: number) => void) | null = null;
@@ -34,9 +36,7 @@ export class Generator implements Hooks {
 
   wake(bookId: string): void {
     if (!this.queue.includes(bookId)) this.queue.push(bookId);
-    this.running ??= this.loop().finally(() => {
-      this.running = null;
-    });
+    this.running ??= this.loop();
   }
 
   focus(bookId: string, chapter: number, seq: number): void {
@@ -46,6 +46,7 @@ export class Generator implements Hooks {
   }
 
   forget(bookId: string): void {
+    this.forgets++;
     this.pending.delete(bookId);
     this.failures.delete(bookId);
   }
@@ -81,21 +82,30 @@ export class Generator implements Hooks {
   }
 
   private async loop(): Promise<void> {
-    while (this.queue.length) {
-      const bookId = this.activeBook && this.queue.includes(this.activeBook) ? this.activeBook : this.queue[0];
-      const book = await this.store.getBook(bookId);
-      if (!book || book.status === "failed") {
-        this.drop(bookId);
-        continue;
+    try {
+      while (this.queue.length) {
+        const bookId = this.activeBook && this.queue.includes(this.activeBook) ? this.activeBook : this.queue[0];
+        const forgets = this.forgets;
+        const book = await this.store.getBook(bookId);
+        const map = await this.pendingFor(bookId);
+        if (forgets !== this.forgets) {
+          this.pending.delete(bookId);
+          continue;
+        }
+        const line = this.nextLine(map, this.focusByBook.get(bookId));
+        if (!book || book.status === "failed" || !line) {
+          this.drop(bookId);
+          continue;
+        }
+        await this.renderOne(book, line, map);
       }
-      const map = await this.pendingFor(bookId);
-      const line = this.nextLine(map, this.focusByBook.get(bookId));
-      if (!line) {
-        await this.finish(book);
-        this.drop(bookId);
-        continue;
-      }
-      await this.renderOne(book, line, map);
+    } catch (error) {
+      // The store itself failed. The next wake tries again.
+      console.error("audio generation stopped:", error);
+      this.queue = [];
+    } finally {
+      // In the same step as the last queue check, so a wake can never fall in between.
+      this.running = null;
     }
   }
 
@@ -105,28 +115,26 @@ export class Generator implements Hooks {
     this.pending.delete(bookId);
   }
 
-  private async finish(book: StoredBook): Promise<void> {
-    const latest = await this.store.getBook(book.id);
-    if (latest && latest.status !== "ready") await this.store.saveBook({ ...latest, status: "ready" });
-  }
-
   private async renderOne(book: StoredBook, line: StoredLine, map: Map<number, StoredLine>): Promise<void> {
     const member = book.cast.find((c) => c.name === line.character) ?? book.cast.find((c) => c.name === "Narrator");
     try {
       const render = await this.renderer.render(line.text, member?.voice ?? "af_heart", member?.speed ?? 1);
       // The book may have been deleted, or the line reassigned, while this was rendering.
       if (this.pending.get(book.id) !== map) return;
-      await this.store.saveRender(book.id, line.seq, render);
+      if (!(await this.store.saveRender(book.id, line.seq, render, book.analyzer))) {
+        this.pending.delete(book.id);
+        return;
+      }
       map.delete(line.seq);
       this.failures.delete(book.id);
       this.onLine?.(book.id, line.seq);
     } catch (error) {
+      if (this.pending.get(book.id) !== map) return;
       const count = (this.failures.get(book.id) ?? 0) + 1;
       this.failures.set(book.id, count);
       console.error(`could not render line ${line.seq} of ${book.id}:`, error);
       if (count >= MAX_FAILURES_IN_A_ROW) {
-        const latest = await this.store.getBook(book.id);
-        if (latest) await this.store.saveBook({ ...latest, status: "failed", error: "The speech model failed on several lines in a row. Reload to try again." });
+        await this.store.setStatus(book.id, "failed", "The speech model failed on several lines in a row. Reload to try again.");
         this.drop(book.id);
       }
     }

@@ -10,7 +10,7 @@ export interface Heartbeat {
   seq: number;
 }
 
-export type EngineStatus = { state: "idle" } | { state: "loading"; percent: number } | { state: "ready"; device: string } | { state: "failed"; message: string };
+export type EngineStatus = { state: "idle" } | { state: "loading"; percent: number; megabytes: number } | { state: "ready"; device: string } | { state: "failed"; message: string };
 
 export interface Backend {
   readonly mode: "server" | "hosted";
@@ -19,7 +19,8 @@ export interface Backend {
   addFile(file: File): Promise<string>;
   addLink(url: string): Promise<string>;
   library(): Promise<LibraryEntry[]>;
-  book(id: string): Promise<LibraryEntry | null>;
+  /** Opening a book retries a failed one and shelves a shared one. Polling only reads it. */
+  book(id: string, poll?: boolean): Promise<LibraryEntry | null>;
   transcript(id: string, chapter: number): Promise<Transcript>;
   segmentUrl(id: string, chapter: number, seq: number): Promise<string>;
   heartbeat(beat: Heartbeat): Promise<void>;
@@ -75,8 +76,8 @@ export class ServerBackend implements Backend {
   library() {
     return fetch("/api/books").then((r) => json<{ books: LibraryEntry[] }>(r)).then((r) => r.books);
   }
-  async book(id: string) {
-    const res = await fetch(`/api/books/${encodeURIComponent(id)}`);
+  async book(id: string, poll = false) {
+    const res = await fetch(`/api/books/${encodeURIComponent(id)}${poll ? "?poll=1" : ""}`);
     return res.status === 404 ? null : json<LibraryEntry>(res);
   }
   transcript(id: string, chapter: number) {

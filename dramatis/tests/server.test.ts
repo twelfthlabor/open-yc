@@ -108,6 +108,17 @@ describe("the flow I observed on Audora", () => {
     expect(await ctx.store.getBook(id)).toBeNull();
   });
 
+  it("lets a browser keep a line's audio only until the line is recorded again", async () => {
+    await ctx.generator.idle();
+    const path = `/api/listen/${id}/seg/0001/00000.mp3`;
+    const first = await browser.fetch(path);
+    const etag = first.headers.get("etag")!;
+    expect(first.headers.get("cache-control")).toContain("no-cache");
+    expect((await browser.fetch(path, { headers: { "if-none-match": etag } })).status).toBe(304);
+    ctx.store.db.prepare("UPDATE segments SET mp3 = ? WHERE book = ? AND seq = 0").run(new Uint8Array([0xff, 0xfb, 1, 2]), id);
+    expect((await browser.fetch(path, { headers: { "if-none-match": etag } })).status).toBe(200);
+  });
+
   it("removes a deleted book's lines and audio", async () => {
     await ctx.generator.idle();
     await browser.fetch(`/api/books/${id}`, { method: "DELETE" });
@@ -178,6 +189,37 @@ describe("accounts", () => {
     expect(await (await browser.fetch("/api/me")).json()).toMatchObject({ email: "reader@example.com" });
     const { books } = await (await browser.fetch("/api/books")).json() as { books: { id: string }[] };
     expect(books.map((b) => b.id)).toEqual([id]);
+  });
+
+  it("does not hand over your books when you open someone else's sign-in link", async () => {
+    const ctx = setup();
+    const attacker = new Browser(ctx.app);
+    const sentLink = async () => {
+      await attacker.json("/api/auth/email", { email: "attacker@example.com" });
+      const url = new URL(ctx.mails.at(-1)!.link);
+      return url.pathname + url.search;
+    };
+    const anonymous = new Browser(ctx.app);
+    const a = await (await anonymous.json("/api/books", { text: fixture.text })).json() as { id: string };
+    const signedIn = new Browser(ctx.app);
+    const b = await (await signedIn.json("/api/books", { text: fixture.text })).json() as { id: string };
+    await signIn(ctx, signedIn, "victim@example.com");
+    const owner = (await ctx.store.getBook(b.id))!.owner;
+
+    await anonymous.fetch(await sentLink());
+    await signedIn.fetch(await sentLink());
+    expect((await ctx.store.getBook(a.id))!.owner).toMatch(/^anon:/);
+    expect((await ctx.store.getBook(b.id))!.owner).toBe(owner);
+  });
+
+  it("keeps books added between a first visit's sign-in request and opening the link", async () => {
+    const ctx = setup();
+    const browser = new Browser(ctx.app);
+    await browser.json("/api/auth/email", { email: "new@example.com" });
+    const { id } = await (await browser.json("/api/books", { text: fixture.text })).json() as { id: string };
+    const link = new URL(ctx.mails[0].link);
+    await browser.fetch(link.pathname + link.search);
+    expect((await ctx.store.getBook(id))!.owner).toMatch(/^user:/);
   });
 
   it("brings your library to a second device", async () => {

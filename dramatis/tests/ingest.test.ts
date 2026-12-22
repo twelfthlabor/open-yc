@@ -54,6 +54,11 @@ describe("epub", () => {
     expect(book.chapters[0].title).toBe("Chapter 1");
   });
 
+  it("reads a chapter whose file name has a bare percent sign", async () => {
+    const book = await parseFile("x.epub", epub({ "100% true.xhtml": story }));
+    expect(book.chapters).toHaveLength(1);
+  });
+
   it("does not read scripts or styles as story text", async () => {
     const book = await parseFile("x.epub", epub({ "one.xhtml": `<script>alert("no")</script>${story}` }));
     expect(book.chapters[0].paragraphs.join(" ")).not.toContain("alert");

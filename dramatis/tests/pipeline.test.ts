@@ -153,6 +153,16 @@ describe("generating audio", () => {
     expect((await store.getBook(book.id))?.status).toBe("ready");
   });
 
+  it("keeps showing a failed book as failed while the player polls it", async () => {
+    const store = new MemoryStore();
+    const generator = new Generator(store, { render: async () => { throw new Error("no model"); } });
+    const library = new Library(store, generator);
+    const { id } = await library.addText("me", fixture.text);
+    await generator.idle();
+    expect((await library.peek("me", id))?.status).toBe("failed");
+    expect((await library.peek("me", id))?.error).toMatch(/speech model/);
+  });
+
   it("stops writing audio for a deleted book", async () => {
     const { library, generator, store } = setup();
     const book = await library.addText("me", fixture.text);
@@ -246,6 +256,32 @@ describe("rendering a line", () => {
     expect(out.mp3.length).toBeGreaterThan(0);
   });
 
+  it("speaks every word of a long paragraph, in pieces the model can hold", async () => {
+    const heard: string[] = [];
+    const talker: SpeechModel = {
+      generate: async (text) => {
+        heard.push(text);
+        return { audio: new Float32Array(24000).fill(0.4), sampling_rate: 24000 };
+      },
+    };
+    const sentence = "The rain had been falling on the island for three days, and nobody came. ";
+    const long = `${sentence.repeat(8)}In 1,234,567,890 or 9,876,543,210 or 1,234,567,890 or 9,876,543,210 cases ${"it went on and on ".repeat(40)}until it stopped.`;
+    const out = await renderLine(talker, long, "af_heart", 1);
+    const plain = (s: string) => s.replace(/[^a-z0-9]+/gi, " ").trim();
+    expect(plain(heard.join(" "))).toBe(plain(long));
+    expect(Math.max(...heard.map((t) => t.length))).toBeLessThanOrEqual(300);
+    expect(out.durationMs).toBe(heard.length * 1000);
+    expect(out.words.map((w) => w.text)).toEqual(long.split(/\s+/));
+    expect(out.words.map((w) => w.startMs)).toEqual(out.words.map((w) => w.startMs).sort((a, b) => a - b));
+    expect(out.words.at(-1)!.startMs).toBeGreaterThan((heard.length - 1) * 1000);
+  });
+
+  it("does not split a line that already fits", async () => {
+    const heard: string[] = [];
+    await renderLine({ generate: async (t) => (heard.push(t), { audio: new Float32Array(2400), sampling_rate: 24000 }) }, "One. Two! Three?", "af_heart", 1);
+    expect(heard).toEqual(["One. Two! Three?"]);
+  });
+
   it("encodes silence and very short audio", () => {
     expect(encodeMp3(new Float32Array(10), 24000).length).toBeGreaterThanOrEqual(0);
     expect(encodeMp3(new Float32Array(24000), 24000).length).toBeGreaterThan(100);
@@ -315,6 +351,88 @@ describe("the LLM pass", () => {
     expect(body!.model).toBe("llama3.2:3b");
     expect(body!.stream).toBe(false);
     expect(body!.format).toBeTruthy();
+  });
+});
+
+describe("the LLM pass finishing while lines are being recorded", () => {
+  const text = `"Who goes there, in the dark of the night, with no lantern and no name?" said Anna.\n\n"Only me, and I have come a very long way to see you, through the rain and over the hills."\n\n"Then show yourself right now, before I call for the guards."`;
+
+  /** The model answers only once told to, and rendering waits at the line under test. */
+  function race() {
+    let answer = () => {};
+    const provider: Provider = {
+      label: "slow",
+      complete: () => new Promise((resolve) => (answer = () => resolve(JSON.stringify({ narrator: null, characters: [{ name: "Peter", gender: "male" }], lines: [{ i: 2, speaker: "Peter" }, { i: 4, speaker: "Anna" }] })))),
+    };
+    const store = new MemoryStore();
+    const voiceOf = new Map<string, string>();
+    return { store, provider, voiceOf, answer: () => answer() };
+  }
+  const settle = async (generator: Generator) => {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      await generator.idle();
+    }
+  };
+
+  it("ends with every line in its final voice, wherever the answer lands", async () => {
+    for (let at = 0; at < 6; at++) {
+      const { store, provider, answer } = race();
+      const made: string[] = [];
+      let calls = 0;
+      const generator = new Generator(store, {
+        async render(line, voice) {
+          if (calls++ === at) answer();
+          // A few ticks, so that the answer is applied before, during and after this line.
+          for (let i = 0; i < at * 3; i++) await Promise.resolve();
+          made.push(`${line}|${voice}`);
+          return { mp3: new TextEncoder().encode(voice), durationMs: 1000, words: [] };
+        },
+      });
+      const library = new Library(store, generator, provider);
+      const { id } = await library.addText("me", text);
+      await settle(generator);
+      answer();
+      await settle(generator);
+      const book = (await store.getBook(id))!;
+      expect(book).toMatchObject({ analyzer: "llm", status: "ready", readyLines: book.totalLines });
+      for (const l of await store.allLines(id)) {
+        const heard = new TextDecoder().decode((await store.segment(id, l.seq))!);
+        expect(`${at} ${l.text}: ${heard}`).toBe(`${at} ${l.text}: ${book.cast.find((c) => c.name === l.character)!.voice}`);
+      }
+    }
+  });
+
+  it("does not lose a wake that arrives while the last book is being closed", async () => {
+    for (let ticks = 0; ticks < 12; ticks++) {
+      const { store, generator, library } = setup();
+      const { id } = await library.addText("me", text);
+      const lines = store.lines.get(id)!;
+      let woken = false;
+      generator.onLine = async () => {
+        if (woken || !lines.every((l) => l.ready)) return;
+        woken = true;
+        for (let i = 0; i < ticks; i++) await Promise.resolve();
+        lines[2].ready = false;
+        store.books.get(id)!.readyLines--;
+        store.books.get(id)!.status = "generating";
+        generator.forget(id);
+        generator.wake(id);
+      };
+      await settle(generator);
+      expect(`${ticks}: ${woken} ${lines.every((l) => l.ready)}`).toBe(`${ticks}: true true`);
+    }
+  });
+
+  it("survives a store failure in the background pass", async () => {
+    const { store, provider, answer } = race();
+    const generator = new Generator(store, fakeRenderer());
+    const library = new Library(store, generator, provider);
+    const { id } = await library.addText("me", text);
+    await library.remove("me", id);
+    store.getBook = async () => { throw new Error("disk full"); };
+    answer();
+    await new Promise((r) => setTimeout(r, 20)); // An unhandled rejection here fails the run.
   });
 });
 
