@@ -10,7 +10,7 @@ machine, or in your own browser on the hosted site.
 **Not affiliated with Audora.** This is an independent rebuild of the same jobs, using none of its
 code, name, art or copy. What Audora does, as I observed it, is in [docs/RESEARCH.md](docs/RESEARCH.md).
 
-Picking this project up? Start with [docs/HANDOFF.md](docs/HANDOFF.md): it is not yet committed or deployed.
+Picking this project up? Start with [docs/HANDOFF.md](docs/HANDOFF.md). It is not deployed yet.
 
 ## Run it
 
@@ -45,7 +45,7 @@ Optional settings:
 - **The Score:** the seek bar is the chapter drawn with a lane per character, so you can see who speaks when.
 - **Library:** continue listening, generated covers, filters, removing books.
 - **Share by link:** a book's link is unguessable. Whoever opens it gets their own progress and sees it under Shared with you.
-- **Accounts (server only):** email link sign-in. Books you made before signing in stay yours.
+- **Accounts (server only):** email link sign-in. Books you made before signing in stay yours, as long as you open the link in the browser that asked for it.
 - **Save a chapter as MP3.** Keyboard: space to play and pause, arrows to skip 10 seconds. Lock-screen controls work.
 
 ## Two ways it runs
@@ -88,8 +88,9 @@ labels on all 28 lines. That is one passage, written to be tricky, not a general
 Reproduce it: clone the corpus to `.corpus/pdnc` (see the top of `scripts/eval-attribution.ts`), then
 `npm run eval:attribution`. The corpus has no license, so it is not in this repo.
 
-**Speech speed:** about real time on a Ryzen 7 5800X CPU, so a long novel takes hours in total, though
-playback starts at once.
+**Speech speed:** from about real time to 1.7 times slower on a Ryzen 7 5800X CPU, depending on what else the
+computer is doing. A long novel takes many hours in total. Playback starts at once, but can catch up with
+the recording and wait.
 
 ## Known limits
 

@@ -1,6 +1,6 @@
 # dramatis: where this stands
 
-Written 2026-11-07. Read this first if you are picking the project up.
+Written 2026-11-07, updated 2026-12-22. Read this first if you are picking the project up.
 
 ## The goal
 
@@ -10,21 +10,20 @@ The backend and behavior should match Audora.
 
 ## State of the work
 
-**Nothing is committed or deployed.** All of it sits uncommitted on the local branch `dramatis`:
-the `dramatis/` folder and `.github/workflows/dramatis.yml`, plus a row and layout line in the root
-`README.md`. Commit and push only when the owner asks. Follow `~/.claude/CLAUDE.md`: no AI attribution
-in commits or PRs, because a co-author trailer has blocked a PR before.
+Committed on the branch `dramatis` with a pull request open. **Not deployed yet.** Follow
+`~/.claude/CLAUDE.md`: no AI attribution in commits or PRs, because a co-author trailer has blocked a
+PR before.
 
-## Last verified results (2026-11-07, Windows, Node 24)
+## Last verified results (2026-12-22, Windows, Node 24)
 
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passes |
-| `npm test` | 131 of 131 pass |
+| `npm test` | 150 of 150 pass |
 | `npm run build`, `npm run build:hosted` | Both build |
 | `npm run e2e` (server mode, real browser, real speech model) | All pass |
 | `node e2e/drive.mjs --url <vite preview> --hosted` (speech in the browser) | All pass |
-| `npm run eval:attribution` | 59.9% overall, 71.8% on tagged or beat lines, across 28 novels |
+| `npm run eval:attribution` | Not rerun. On 2026-11-07: 59.9% overall, 71.8% on tagged or beat lines, across 28 novels |
 
 To rerun the hosted test: `npx vite build --mode hosted`, then
 `npx vite preview --host 127.0.0.1 --port 47421 --strictPort`, then run the e2e command above in another shell.
@@ -36,16 +35,12 @@ the HLS playlist, share links and email sign-in.
 
 ## What to do next, in order
 
-1. **Get the code review done.** An independent review was started and died on a session limit, so **no
-   second reviewer has read this code**. Ask for these areas:
-   - SSRF in `src/core/ingest/link.ts` and `api/import.ts`.
-   - Sessions and login tokens in `src/server/app.ts`.
-   - Races in `src/core/generator.ts` and `Library.refine` in `src/core/library.ts`. For example, a line
-     that started rendering in its old voice may be saved after being reassigned, and `saveBook` may
-     overwrite a concurrent `readyLines` update. I suspect these but have not checked them.
-   - Playback edge cases in `web/src/engine.ts`, such as revoking a blob URL still in use.
-   - Differences between the three stores: `MemoryStore`, `SqliteStore` and `IdbStore`.
-2. **Commit, with the owner's go-ahead,** then open a PR, as earlier projects in this repo did.
+1. **Done 2026-12-22: the first code review.** It found and fixed lost text in long paragraphs, a server
+   that froze while recording, sign-in links that could move a library to someone else's account,
+   generator races, and a player that could wait forever. The commit message lists them all. Link
+   imports (`link.ts`, `api/import.ts`) were checked for SSRF: only the listed sites are fetched, and
+   every redirect is checked again.
+2. **Merge the pull request.**
 3. **Deploy the hosted build to Vercel.** `vercel.json` is written but has **never been deployed**.
    Check these on the real URL:
    - The `api/import.ts` function builds. It imports `.ts` paths, so it may need bundling.
@@ -83,6 +78,12 @@ The full list is under Known limits in `README.md`. The biggest:
 
 ## Traps I hit
 
+- Kokoro drops everything after its first 510 sounds without an error. `splitForSpeech` in
+  `src/core/render.ts` keeps each piece short. Anything else that calls the model must do the same.
+- The speech model must stay on its own thread (`src/server/kokoro-worker.ts`). On the main thread, one
+  long line stopped the whole server for up to 45 seconds.
+- Store methods are single atomic steps on purpose. Do not go back to reading a book and saving it whole:
+  the listener, the generator and the model pass all write at the same time.
 - `@hono/node-server` replaces the global `Response`, which breaks the voice model's first download.
   `src/cli.ts` passes `overrideGlobalObjects: false`. Do not remove it. Only a fresh data folder shows this
   bug, because a cached model hides it.
