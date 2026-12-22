@@ -132,6 +132,48 @@ describe("chat", () => {
   });
 });
 
+describe("direct messages", () => {
+  const id = (name: string) => users().find((u) => u.name === name)!.id;
+
+  it("opens one conversation per person and keeps it private", async () => {
+    const first = await bot.conversations.open({ users: id("cleo") });
+    expect(first.channel).toEqual({ id: expect.stringMatching(/^D/) });
+    const again = await bot.conversations.open({ users: id("cleo"), return_im: true });
+    expect(again).toMatchObject({ no_op: true, already_open: true, channel: { id: first.channel!.id, is_im: true, user: id("cleo") } });
+    // Cleo sees the same conversation, with the bot on the other side.
+    const mine = await as("cleo").conversations.info({ channel: first.channel!.id! });
+    expect(mine.channel).toMatchObject({ is_im: true, user: (await bot.auth.test()).user_id });
+    expect(await slackError(as("ben").conversations.info({ channel: first.channel!.id! }))).toBe("channel_not_found");
+    expect(await slackError(bot.conversations.open({} as never))).toBe("users_list_not_supplied");
+    expect(await slackError(bot.conversations.open({ users: "U000" }))).toBe("user_not_found");
+    expect(await slackError(bot.conversations.invite({ channel: first.channel!.id!, users: id("ben") }))).toBe("method_not_supported_for_channel_type");
+  });
+
+  it("posts to a user id, which lands in the DM", async () => {
+    const sent = await bot.chat.postMessage({ channel: id("cleo"), text: "The fix is live" });
+    expect(sent.channel).toMatch(/^D/);
+    await as("cleo").chat.postMessage({ channel: sent.channel!, text: "Thanks!" });
+    const hist = await bot.conversations.history({ channel: sent.channel! });
+    expect(hist.messages!.map((m) => m.text)).toEqual(["Thanks!", "The fix is live"]);
+    expect((await bot.conversations.list({ types: "im" })).channels!.map((c) => c.id)).toContain(sent.channel);
+    expect((await bot.conversations.list()).channels!.map((c) => c.id)).not.toContain(sent.channel);
+    expect((await as("ben").search.messages({ query: "fix is live" })).messages!.total).toBe(0);
+    const events = (await ctl(sim(), "GET", "/events")).body as { data: { event: { channel_type: string } } }[];
+    expect(events.at(-1)!.data.event.channel_type).toBe("im");
+    expect(await slackError(bot.chat.postMessage({ channel: "U0NOBODY", text: "x" }))).toBe("channel_not_found");
+    expect(await slackError(as("ada").conversations.close({ channel: sent.channel! }))).toBe("channel_not_found");
+    expect(await as("cleo").conversations.close({ channel: sent.channel! })).toMatchObject({ ok: true });
+    expect(await as("cleo").conversations.close({ channel: sent.channel! })).toMatchObject({ no_op: true, already_closed: true });
+  });
+
+  it("opens group DMs for the same set of people", async () => {
+    const group = await bot.conversations.open({ users: `${id("ada")},${id("ben")}`, return_im: true });
+    expect(group.channel).toMatchObject({ is_mpim: true, num_members: 3 });
+    expect((await as("ben").conversations.open({ users: `${id("understudy-bot")},${id("ada")}` })).channel!.id).toBe(group.channel!.id);
+    expect((await bot.conversations.list({ types: "mpim" })).channels).toHaveLength(1);
+  });
+});
+
 describe("search", () => {
   it("needs a user token and respects channel visibility", async () => {
     expect(await slackError(bot.search.messages({ query: "export" }))).toBe("not_allowed_token_type");

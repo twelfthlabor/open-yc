@@ -79,6 +79,15 @@ function remember(key: string, value: string) {
 
 const pretty = (v: Json) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
 
+/** Which simulator and tab to show: from the address (#slack/calls), else the last one used. */
+function place(): { sim: string; tab: Tab } {
+  const [sim, tab] = location.hash.slice(1).split("/");
+  return {
+    sim: sim || recall("understudy.sim") || "stripe",
+    tab: (["View", ...TABS] as Tab[]).find((t) => t.toLowerCase() === tab) ?? (recall("understudy.tab") as Tab) ?? "Calls",
+  };
+}
+
 function useStream(onMessage: () => void) {
   const ref = useRef(onMessage);
   ref.current = onMessage;
@@ -95,8 +104,8 @@ function useStream(onMessage: () => void) {
 
 export function App() {
   const [sims, setSims] = useState<SimInfo[]>([]);
-  const [current, setCurrent] = useState<string>(() => recall("understudy.sim") ?? "stripe");
-  const [tab, setTab] = useState<Tab>(() => (recall("understudy.tab") as Tab) ?? "Calls");
+  const [{ sim: current, tab }, setPlace] = useState(place);
+  const [find, setFind] = useState("");
   const [tick, setTick] = useState(0);
   const [error, setError] = useState<string>();
   const timer = useRef<number | undefined>(undefined);
@@ -111,6 +120,11 @@ export function App() {
   }, []);
 
   useEffect(refresh, [refresh]);
+  useEffect(() => {
+    const moved = () => setPlace(place());
+    addEventListener("hashchange", moved);
+    return () => removeEventListener("hashchange", moved);
+  }, []);
   // Throttle, not debounce: under nonstop traffic the view still repaints every 200 ms.
   const live = useStream(() => {
     if (timer.current !== undefined) return;
@@ -124,18 +138,16 @@ export function App() {
   const sim = sims.find((s) => s.name === current) ?? sims[0];
   // A remembered "View" tab falls back to Calls on a simulator without a vendor view.
   const shownTab: Tab = sim && tab === "View" && !VENDOR_VIEWS[sim.name] ? "Calls" : tab;
-  const pick = (name: string) => {
-    setCurrent(name);
+  const go = (name: string, t: Tab) => {
     remember("understudy.sim", name);
-  };
-  const pickTab = (t: Tab) => {
-    setTab(t);
     remember("understudy.tab", t);
+    location.hash = `${name}/${t.toLowerCase()}`;
   };
+  const found = sims.filter((s) => s.title.toLowerCase().includes(find.trim().toLowerCase()));
 
   return (
     <div className="shell">
-      <aside className="rail" aria-label="Simulators">
+      <aside className="rail">
         <div className="brand">
           <img src="/favicon.svg" alt="" width={28} height={28} />
           <div>
@@ -143,9 +155,11 @@ export function App() {
             <span className={live ? "live on" : "live"}>{live ? "Live" : "Reconnecting"}</span>
           </div>
         </div>
-        <nav>
-          {sims.map((s) => (
-            <button key={s.name} className={s === sim ? "sim active" : "sim"} onClick={() => pick(s.name)} aria-current={s === sim ? "page" : undefined}>
+        <input type="search" placeholder="Find a simulator" aria-label="Find a simulator" value={find} onChange={(e) => setFind(e.target.value)} />
+        <nav aria-label="Simulators">
+          {!found.length && !!sims.length && <p className="hint">No simulator has that name.</p>}
+          {found.map((s) => (
+            <button key={s.name} className={s === sim ? "sim active" : "sim"} onClick={() => go(s.name, tab)} aria-current={s === sim ? "page" : undefined}>
               <span className="sim-title">{s.title}</span>
               <span className="sim-meta">
                 port {s.port}, {s.calls} {s.calls === 1 ? "call" : "calls"}
@@ -169,7 +183,7 @@ export function App() {
             <Stage sim={sim} onChange={refresh} onError={setError} />
             <div className="tabs" role="tablist">
               {tabsFor(sim.name).map((t) => (
-                <button key={t} role="tab" aria-selected={t === shownTab} className={t === shownTab ? "tab active" : "tab"} onClick={() => pickTab(t)}>
+                <button key={t} role="tab" aria-selected={t === shownTab} className={t === shownTab ? "tab active" : "tab"} onClick={() => go(sim.name, t)}>
                   {t === "View" ? VENDOR_VIEWS[sim.name] : t}
                   {t === "Calls" && sim.calls > 0 && <span className="count">{sim.calls}</span>}
                   {t === "Events" && sim.events > 0 && <span className="count">{sim.events}</span>}
@@ -326,9 +340,9 @@ function Calls({ sim, tick }: { sim: SimInfo; tick: number }) {
           </p>
           {sel.fault && <p className="fault-note">The network profile {sel.fault}.</p>}
           <h3>Request</h3>
-          <pre>{sel.body && Object.keys(sel.body).length ? pretty(sel.body) : "No body"}</pre>
+          <pre tabIndex={0}>{sel.body && Object.keys(sel.body).length ? pretty(sel.body) : "No body"}</pre>
           <h3>Response</h3>
-          <pre>{pretty(sel.response)}</pre>
+          <pre tabIndex={0}>{pretty(sel.response)}</pre>
         </div>
       )}
     </div>
@@ -376,7 +390,7 @@ function StateView({ sim, tick }: { sim: SimInfo; tick: number }) {
             <summary>
               <code>{r.id}</code> <span className="hint">{summarize(r)}</span>
             </summary>
-            <pre>{pretty(r)}</pre>
+            <pre tabIndex={0}>{pretty(r)}</pre>
           </details>
         ))}
         {!list.length && <p className="empty">Nothing matches.</p>}
@@ -420,7 +434,7 @@ function Events({ sim, tick }: { sim: SimInfo; tick: number }) {
                 )}
               </span>
             </summary>
-            <pre>{pretty(e.data)}</pre>
+            <pre tabIndex={0}>{pretty(e.data)}</pre>
           </details>
         </li>
       ))}
@@ -505,7 +519,7 @@ function Faults({ sim, onChange, onError }: { sim: SimInfo; onChange: () => void
         Make {sim.title} misbehave on purpose. A rule matches a method and a path prefix, then slows requests, refuses chosen calls, or refuses a share of them. Refusals use {sim.title}'s own error shape, and the same seed fails the same calls every run.
       </p>
       <MoreFaults sim={sim} onChange={onChange} onError={onError} />
-      <h3 className="rules-title">Rules by endpoint</h3>
+      <h2 className="rules-title">Rules by endpoint</h2>
       <div className="presets">
         {Object.entries(PRESETS).map(([label, make]) => (
           <button key={label} className="ghost small" onClick={() => setRows((rs) => [...rs, make(sim.name)])}>
@@ -645,7 +659,7 @@ function Snapshots({ sim, onChange, onError }: { sim: SimInfo; onChange: () => v
       </ol>
       {diff && (
         <div className="diff">
-          <h3>Since {diff.id}</h3>
+          <h2>Since {diff.id}</h2>
           {Object.keys(diff.body).length === 0 ? (
             <p className="empty">Nothing changed.</p>
           ) : (
@@ -674,9 +688,9 @@ function Snapshots({ sim, onChange, onError }: { sim: SimInfo; onChange: () => v
       )}
       {draft && (
         <div className="diff">
-          <h3>Drafted checks</h3>
+          <h2 className="rules-title">Drafted checks</h2>
           <p className="hint">Save this as a .json file and grade later runs with understudy check, or paste it into Checks.</p>
-          <pre>{draft}</pre>
+          <pre tabIndex={0}>{draft}</pre>
         </div>
       )}
     </div>

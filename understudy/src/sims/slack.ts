@@ -53,7 +53,24 @@ function channel(c: C, ref: Json): Json | undefined {
 
 function channelOut(ch: Json, me: Json) {
   const { members, ...rest } = ch;
+  // A DM names the person on the other side, whoever is looking.
+  if (ch.is_im) return { ...rest, user: members.find((m: string) => m !== me.id) ?? me.id };
   return { ...rest, is_member: members.includes(me.id), num_members: members.length };
+}
+
+const isDm = (ch?: Json) => !!ch && (ch.is_im || ch.is_mpim);
+
+/** The DM (or group DM) between the caller and `others`; made on first use, one per set of people. */
+function openDm(c: C, others: string[], create = true): { ch?: Json; existed: boolean } {
+  const members = [...new Set([c.me.id, ...others])];
+  const found = Object.values(c.sim.table("channels")).find((x) => isDm(x) && x.members.length === members.length && members.every((m) => x.members.includes(m)));
+  if (found || !create) return { ch: found, existed: !!found };
+  const im = members.length <= 2;
+  const flags = { is_channel: false, is_group: !im, is_im: im, is_mpim: !im, is_private: true, is_archived: false, is_general: false, is_org_shared: false, is_open: true, created: c.sim.nowSec(), priority: 0 };
+  const name = `mpdm-${members.map((m) => user(c.sim, m).name).join("--")}-1`;
+  const ch = c.sim.put("channels", im ? { id: slackId(c.sim, "D"), ...flags, user: others[0], members } : { id: slackId(c.sim, "C"), name, name_normalized: name, ...flags, creator: c.me.id, topic: { value: "", creator: "", last_set: 0 }, purpose: { value: "Group messaging", creator: c.me.id, last_set: c.sim.nowSec() }, members });
+  if (im) event(c.sim, "im_created", { user: others[0], channel: { id: ch.id } });
+  return { ch, existed: false };
 }
 
 const message = (c: C, ch: Json, t: Json) => (t ? c.sim.get("messages", `${ch.id}:${t}`) : undefined);
@@ -100,6 +117,7 @@ function blocksOf(v: Json) {
 
 function post(c: C, ch: Json, f: { text?: string; blocks?: Json; thread_ts?: string; reply_broadcast?: boolean }) {
   const t = ts(c.sim);
+  if (isDm(ch)) ch.is_open = true;
   const msg: Json = { id: `${ch.id}:${t}`, channel: ch.id, type: "message", ts: t, user: c.me.id, text: f.text ?? "", team: team(c.sim).id };
   if (c.me.is_bot) msg.bot_id = c.me.profile.bot_id;
   if (f.blocks) msg.blocks = f.blocks;
@@ -114,7 +132,7 @@ function post(c: C, ch: Json, f: { text?: string; blocks?: Json; thread_ts?: str
     if (f.reply_broadcast) msg.subtype = "thread_broadcast";
   }
   c.sim.put("messages", msg);
-  event(c.sim, "message", { channel: ch.id, channel_name: ch.name, user: c.me.id, text: msg.text, ts: t, thread_ts: msg.thread_ts, bot_id: msg.bot_id, channel_type: ch.is_private ? "group" : "channel" });
+  event(c.sim, "message", { channel: ch.id, channel_name: ch.name, user: c.me.id, text: msg.text, ts: t, thread_ts: msg.thread_ts, bot_id: msg.bot_id, channel_type: ch.is_im ? "im" : ch.is_mpim ? "mpim" : ch.is_private ? "group" : "channel" });
   return msg;
 }
 
@@ -174,7 +192,7 @@ const routes: Route<C>[] = [
       if (decodeCursor(c.b.cursor) === undefined) return no("invalid_cursor");
       const types = String(c.b.types || "public_channel").split(",");
       const rows = Object.values(c.sim.table("channels")).filter(
-        (ch) => (ch.is_private ? types.includes("private_channel") && ch.members.includes(c.me.id) : types.includes("public_channel")) && !(yes(c.b.exclude_archived) && ch.is_archived),
+        (ch) => (isDm(ch) ? types.includes(ch.is_im ? "im" : "mpim") && ch.members.includes(c.me.id) : ch.is_private ? types.includes("private_channel") && ch.members.includes(c.me.id) : types.includes("public_channel")) && !(yes(c.b.exclude_archived) && ch.is_archived),
       );
       const { rows: slice, next } = page(rows, c.b, 100);
       return ok({ channels: slice.map((ch) => channelOut(ch, c.me)), response_metadata: { next_cursor: next } });
@@ -200,6 +218,44 @@ const routes: Route<C>[] = [
       const ch = c.sim.put("channels", newChannel(c.sim, name, c.me.id, yes(c.b.is_private), [c.me.id]));
       event(c.sim, "channel_created", { channel: { id: ch.id, name: ch.name, created: ch.created, creator: ch.creator } });
       return ok({ channel: channelOut(ch, c.me) });
+    },
+  ],
+  [
+    "POST",
+    "/api/conversations.open",
+    (c) => {
+      const out = (ch: Json, existed: boolean) => {
+        const reopened = existed && !ch.is_open;
+        ch.is_open = true;
+        const full = yes(c.b.return_im);
+        return ok({ ...(full && existed && !reopened ? { no_op: true, already_open: true } : {}), channel: full ? channelOut(ch, c.me) : { id: ch.id } });
+      };
+      if (c.b.channel) {
+        const ch = channel(c, c.b.channel);
+        return isDm(ch) ? out(ch, true) : no("channel_not_found");
+      }
+      const ids = parseUsers(c.b.users).filter((id) => id !== c.me.id);
+      if (!parseUsers(c.b.users).length) return no("users_list_not_supplied");
+      if (ids.length > 8) return no("too_many_users");
+      for (const id of ids) {
+        const u = user(c.sim, id);
+        if (!u) return no("user_not_found");
+        if (u.deleted) return no("user_disabled");
+      }
+      const { ch, existed } = openDm(c, ids.length ? ids : [c.me.id], !yes(c.b.prevent_creation));
+      return ch ? out(ch, existed) : no("channel_not_found");
+    },
+  ],
+  [
+    "POST",
+    "/api/conversations.close",
+    (c) => {
+      const ch = channel(c, c.b.channel);
+      if (!ch) return no("channel_not_found");
+      if (!isDm(ch)) return no("method_not_supported_for_channel_type");
+      if (!ch.is_open) return ok({ no_op: true, already_closed: true });
+      ch.is_open = false;
+      return ok();
     },
   ],
   [
@@ -357,8 +413,10 @@ const routes: Route<C>[] = [
     "POST",
     "/api/chat.postMessage",
     (c) => {
-      // A user id as the channel would open a DM, which this simulator doesn't model.
-      const ch = channel(c, c.b.channel);
+      // A user id as the channel means the DM with that person.
+      const to = user(c.sim, String(c.b.channel ?? ""));
+      if (to?.is_bot && c.me.is_bot) return no("cannot_dm_bot");
+      const ch = to && !to.deleted ? openDm(c, [to.id]).ch : channel(c, c.b.channel);
       if (!ch) return no("channel_not_found");
       if (ch.is_archived) return no("is_archived");
       const blocks = blocksOf(c.b.blocks);
@@ -500,12 +558,14 @@ const routes: Route<C>[] = [
       const pg = Math.max(1, num(c.b.page, 1));
       const slice = matches.slice((pg - 1) * count, pg * count).map((m) => {
         const ch = visible.get(m.channel)!;
-        return { type: "message", iid: m.id, channel: { id: ch.id, name: ch.name, is_private: ch.is_private }, user: m.user, username: user(c.sim, m.user)?.name, ts: m.ts, text: m.text, permalink: permalink(c.sim, ch, m.ts) };
+        return { type: "message", iid: m.id, channel: { id: ch.id, name: ch.name ?? channelOut(ch, c.me).user, is_private: ch.is_private, is_im: !!ch.is_im, is_mpim: !!ch.is_mpim }, user: m.user, username: user(c.sim, m.user)?.name, ts: m.ts, text: m.text, permalink: permalink(c.sim, ch, m.ts) };
       });
       return ok({ query: raw, messages: { total: matches.length, matches: slice, paging: { count, total: matches.length, page: pg, pages: Math.ceil(matches.length / count) } } });
     },
   ],
 ];
+
+const NOT_FOR_DMS = new Set(["join", "leave", "invite", "kick", "archive", "unarchive", "setTopic"].map((m) => `conversations.${m}`));
 
 function newChannel(sim: Sim, name: string, creator: string, priv: boolean, members: string[]) {
   return {
@@ -515,6 +575,7 @@ function newChannel(sim: Sim, name: string, creator: string, priv: boolean, memb
     is_channel: !priv,
     is_group: false,
     is_im: false,
+    is_mpim: false,
     is_private: priv,
     is_archived: false,
     is_general: name === "general",
@@ -582,6 +643,7 @@ export const slack: Vendor = {
       if (me === undefined) return no("not_authed");
       if (me === null) return no("invalid_auth");
     }
+    if (NOT_FOR_DMS.has(req.path.slice(5)) && isDm(channel({ sim, b, me }, b.channel))) return no("method_not_supported_for_channel_type");
     // Slack takes GET or POST for read methods; both go through one table.
     return dispatch(routes, "POST", req.path, { sim, b, me }) ?? no("unknown_method");
   },
@@ -601,7 +663,7 @@ export const slack: Vendor = {
       },
     },
     harbor: {
-      description: "Harbor Labs: 3 teammates, the owner and the bot; #general, #support (bot not invited), #deploys and a private #leadership, with a support thread.",
+      description: "Harbor Labs: 3 teammates, the owner and the bot; #general, #support (bot not invited), #deploys and a private #leadership, with a support thread and a DM from Ada to the bot.",
       load(sim) {
         const { owner, bot } = workspace(sim, "Harbor Labs", "harborlabs");
         const ada = person(sim, "ada", "Ada Park", "ada@harbor.example");
@@ -624,6 +686,7 @@ export const slack: Vendor = {
         say(cleo, support, "Thanks, I'll tell them a fix is coming this week.", ticket);
         say(ben, deploys, "Deployed api v2.14.0 to production.");
         say(bot, deploys, "Smoke tests passed for api v2.14.0.");
+        say(ada, openDm({ sim, b: {}, me: ada }, [bot.id]).ch, "Can you tell me here when the next deploy goes out?");
       },
     },
   },

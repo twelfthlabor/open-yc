@@ -421,10 +421,14 @@ export function diffStates(before: State, after: State) {
   return out;
 }
 
-/** Matches "/v1/customers/:id" against a path; returns the params, or undefined. */
+/** Matches "/v1/customers/:id" against a path; returns the params, or undefined. A last ":path*" takes the rest. */
 export function match(pattern: string, path: string): Record<string, string> | undefined {
   const p = pattern.split("/");
   const s = path.replace(/\/+$/, "").split("/");
+  if (p.at(-1)!.endsWith("*") && s.length >= p.length) {
+    p[p.length - 1] = p.at(-1)!.slice(0, -1);
+    s.push(s.splice(p.length - 1).join("/"));
+  }
   if (p.length !== s.length) return undefined;
   const out: Record<string, string> = {};
   for (let i = 0; i < p.length; i++) {

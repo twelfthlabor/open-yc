@@ -59,6 +59,13 @@ describe("acting from a vendor view", () => {
     expect(calls.at(-1)).toMatchObject({ method: "POST", path: "/api/chat.postMessage", status: 200 });
     expect((await api("POST", "/api/sims/slack/act", { path: "/_understudy/reset" })).status).toBe(400);
   });
+
+  it("reads without logging a call, so drawing a view leaves the record alone", async () => {
+    await api("POST", "/api/sims/github/reset", { scenario: "widgets" });
+    const files = await api("POST", "/api/sims/github/act", { method: "GET", path: "/repos/acme/widgets/pulls/4/files", headers: { authorization: "Bearer ghp_dashboard_as_mona" } });
+    expect(files.body.map((f: { filename: string }) => f.filename)).toEqual(["src/login.js"]);
+    expect((await api("GET", "/api/sims/github/calls")).body).toEqual([]);
+  });
 });
 
 describe("checks", () => {

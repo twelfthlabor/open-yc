@@ -6,7 +6,7 @@ Run on 2026-11-29, Windows 11, Node 24.11.1.
 
 | Command | Result |
 |---|---|
-| `npm test` | 184 passed, 0 failed (26 files: Stripe 16, Slack 11, GitHub 12, Resend 9, Notion 7, Airtable 7, Anthropic 6, Linear 5, PostHog 5, S3 6, Gmail 5, Google Drive 5, Jira 5, Clerk 5, Dropbox 3, PayPal 4, Lob 6, Okta 4, Shopify 7, QuickBooks 6, Kalshi 6, Modal 8 (over gRPC), Word 8, parity checker 5, exec proxy 6, control plane / hub / MCP / CLI / faults / replay / act 17) |
+| `npm test` | 205 passed, 0 failed (28 files: Stripe 16, Stripe Checkout 6, Slack 14, GitHub 12, GitHub files and commits 11, Resend 9, Notion 7, Airtable 7, Anthropic 6, Linear 5, PostHog 5, S3 6, Gmail 5, Google Drive 5, Jira 5, Clerk 5, Dropbox 3, PayPal 4, Lob 6, Okta 4, Shopify 7, QuickBooks 6, Kalshi 6, Modal 8 (over gRPC), Word 8, parity checker 5, exec proxy 6, control plane / hub / MCP / CLI / faults / replay / act 18) |
 | `npm run typecheck` | clean |
 | `npm run build` | dashboard built |
 | `npm run build:lib`, then `node lib/cli.js --help` | compiles and runs |
@@ -34,6 +34,10 @@ values.
    subscriptions: the State tab went from 5 to 7 charges, and the Events tab listed the invoice and
    charge events. A snapshot, then more traffic, then **What changed** showed the created records
    per table.
+   On 2026-12-22 the vendor views were driven in Chromium at 1440 and 390 px, light and dark: a
+   reply in a direct message, files on two branches, a pull request's diff and its merge, a
+   checkout declined, then paid and returned to `success_url`. No console errors, no sideways
+   scrolling, and no axe findings (WCAG A and AA, best practice).
 2. **A test case.** `understudy check examples/refund-case.json` after one demo run: 5 of 5
    passed, exit 0. After resetting and running the demo twice: 3 of 5 failed (two refunds, two new
    payments), exit 1.
@@ -92,13 +96,13 @@ reported healthy 6 seconds after start. From the host, `node scripts/compose-che
 simulators on the dashboard API, loaded the dashboard page, listed 3 customers through the Stripe
 SDK on port 4011, and ran a Modal Function over gRPC on port 4032.
 
-## Parity, measured (2026-11-29)
+## Parity, measured (2026-12-22)
 
 | Check | Result |
 |---|---|
-| GitHub responses against GitHub's published OpenAPI spec | 1,491 of 1,491 checks (100%) |
-| GitHub against api.github.com (public data, no token) | 651 of 654 checks (99.5%) |
-| Kalshi against Kalshi's public market data | 197 of 203 checks (97.0%) |
+| GitHub responses against GitHub's published OpenAPI spec | 2,137 of 2,137 checks (100%) |
+| GitHub against api.github.com (public data, no token) | 1,089 of 1,098 checks (99.2%) |
+| Kalshi against Kalshi's public market data | 195 of 201 checks (97.0%) |
 
 The first spec run found 66.2% (630 of 952): GitHub objects were missing most of their hypermedia
 URL fields, `milestone`, `_links` and the public profile fields. The first live run found GitHub at

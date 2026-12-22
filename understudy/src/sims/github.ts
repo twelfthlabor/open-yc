@@ -1,11 +1,12 @@
 // A local, stateful stand-in for the GitHub REST API (issues, pull requests, reviews, labels,
-// branches, search, webhooks), written from GitHub's public REST docs.
+// branches, files, commits, diffs, search, webhooks), written from GitHub's public REST docs.
 // Point Octokit at it with new Octokit({ auth: "ghp_x", baseUrl: "<base>" }).
 //
 // Tokens: any token acts as the scenario's agent account. A token ending in _as_<login> acts as
 // that user, so tests can play the maintainers.
 import { createHash, randomUUID } from "node:crypto";
 import { dispatch, hmacHex, type Json, type Req, type Res, type Route, type Sim, type Vendor } from "../core/sim.ts";
+import { applyMerge, blobSha, isBinary, patchOf } from "./github-git.ts";
 
 type C = { req: Req; sim: Sim; b: Json; q: URLSearchParams; me: Json | null; base: string };
 
@@ -175,8 +176,10 @@ function pullOut(c: Ctx, i: Json) {
   // A pull request carries most issue fields, but not these.
   const { pull_request: _pr, state_reason: _sr, performed_via_github_app: _app, closed_by: _cb, type: _t, issue_field_values: _ifv, timeline_url: _tl, reactions: _re, ...base } = issueOut(c, i);
   const repo = c.sim.get("repos", i.repo);
-  const head = c.sim.get("branches", `${i.repo}:${i.head}`);
-  const baseBranch = c.sim.get("branches", `${i.repo}:${i.base}`);
+  const { head, base: baseSha } = pullShas(c.sim, i);
+  const files = pullFiles(c, i);
+  const mergeable = i.mergeable && !!mergeTrees(c.sim, i.repo, baseSha, head);
+  const sum = (k: string) => files.reduce((n, f) => n + f[k], 0);
   const side = (ref: string, s: string | undefined) => ({ label: `${repo.owner}:${ref}`, ref, sha: s, repo: nestedRepo(repoOut(c.sim, repo, c.me, c.base)), user: userOut(c.sim.get("users", repo.owner), c.base) });
   const at = `${c.base}/repos/${i.repo}/pulls/${i.number}`;
   const issue = `${c.base}/repos/${i.repo}/issues/${i.number}`;
@@ -191,24 +194,24 @@ function pullOut(c: Ctx, i: Json) {
     review_comments_url: `${at}/comments`,
     review_comment_url: `${c.base}/repos/${i.repo}/pulls/comments{/number}`,
     comments_url: `${issue}/comments`,
-    statuses_url: `${c.base}/repos/${i.repo}/statuses/${head?.sha ?? ""}`,
-    _links: { self: { href: at }, html: { href: `https://github.com/${i.repo}/pull/${i.number}` }, issue: { href: issue }, comments: { href: `${issue}/comments` }, review_comments: { href: `${at}/comments` }, review_comment: { href: `${c.base}/repos/${i.repo}/pulls/comments{/number}` }, commits: { href: `${at}/commits` }, statuses: { href: `${c.base}/repos/${i.repo}/statuses/${head?.sha ?? ""}` } },
+    statuses_url: `${c.base}/repos/${i.repo}/statuses/${head}`,
+    _links: { self: { href: at }, html: { href: `https://github.com/${i.repo}/pull/${i.number}` }, issue: { href: issue }, comments: { href: `${issue}/comments` }, review_comments: { href: `${at}/comments` }, review_comment: { href: `${c.base}/repos/${i.repo}/pulls/comments{/number}` }, commits: { href: `${at}/commits` }, statuses: { href: `${c.base}/repos/${i.repo}/statuses/${head}` } },
     auto_merge: null,
     requested_teams: [],
-    head: side(i.head, head?.sha),
-    base: side(i.base, baseBranch?.sha),
+    head: side(i.head, head),
+    base: side(i.base, baseSha),
     draft: i.draft,
     merged: !!i.merged_at,
     merged_at: i.merged_at ?? null,
     merge_commit_sha: i.merge_sha ?? null,
     merged_by: i.merged_by ? userOut(c.sim.get("users", i.merged_by), c.base) : null,
-    mergeable: i.state === "open" ? i.mergeable : null,
-    mergeable_state: i.state !== "open" ? "unknown" : i.draft ? "draft" : i.mergeable ? "clean" : "dirty",
+    mergeable: i.state === "open" ? mergeable : null,
+    mergeable_state: i.state !== "open" ? "unknown" : !mergeable ? "dirty" : i.draft ? "draft" : "clean",
     requested_reviewers: [],
-    commits: 1,
-    additions: 0,
-    deletions: 0,
-    changed_files: 0,
+    commits: commitsBetween(c.sim, i.repo, baseSha, head).length,
+    additions: sum("additions"),
+    deletions: sum("deletions"),
+    changed_files: files.length,
   };
 }
 
@@ -238,6 +241,459 @@ function hookOut(h: Json) {
   const { secret, ...config } = h.config;
   return { type: "Repository", id: h.num, name: "web", active: h.active, events: h.events, config: secret ? { ...config, secret: "********" } : config, created_at: h.created_at, updated_at: h.created_at };
 }
+
+// ---------- files and commits ----------
+
+// A commit keeps its whole tree as { path: blob sha }. Repositories here are small, so no tree objects.
+type Files = Record<string, string>;
+
+const commitOf = (sim: Sim, repo: string, id: string): Json => sim.get("commits", `${repo}:${id}`);
+const bytesOf = (sim: Sim, blob?: string) => Buffer.from(blob ? sim.get("blobs", blob).content : "", "base64");
+const treeSha = (files: Files) => createHash("sha1").update(JSON.stringify(Object.entries(files))).digest("hex");
+const sorted = (files: Files): Files => Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
+
+function putBlob(sim: Sim, bytes: Buffer) {
+  const id = blobSha(bytes);
+  if (!sim.get("blobs", id)) sim.put("blobs", { id, content: bytes.toString("base64"), size: bytes.length });
+  return id;
+}
+
+type Who = { name: string; email: string; date?: string; login?: string };
+
+function addCommit(sim: Sim, repo: string, files: Files, message: string, parents: string[], author: Who, committer = author) {
+  const id = sha(sim);
+  const stamp = (w: Who) => ({ name: w.name, email: w.email, date: w.date ?? iso(sim.now()), login: w.login ?? null });
+  return sim.put("commits", { id: `${repo}:${id}`, repo, sha: id, node_id: `C_${id.slice(0, 16)}`, message, parents, author: stamp(author), committer: stamp(committer), files: sorted(files) });
+}
+
+/** A branch, "heads/x", "refs/heads/x" or a full or shortened commit id. */
+function resolve(sim: Sim, r: Json, ref?: string | null): Json | undefined {
+  const name = String(ref || r.default_branch).replace(/^(refs\/)?heads\//, "");
+  const branch = sim.get("branches", `${r.id}:${name}`);
+  if (branch) return commitOf(sim, r.id, branch.sha);
+  if (!/^[0-9a-f]{7,40}$/.test(name)) return undefined;
+  return commitOf(sim, r.id, name) ?? Object.values(sim.table("commits")).find((x) => x.repo === r.id && x.sha.startsWith(name));
+}
+
+/** Every commit reachable from `from`, nearest first. */
+function history(sim: Sim, repo: string, from: string): Json[] {
+  const seen = new Set<string>();
+  const queue = [from];
+  const out: Json[] = [];
+  for (let id = queue.shift(); id; id = queue.shift()) {
+    const x = seen.has(id) ? undefined : commitOf(sim, repo, id);
+    if (!x) continue;
+    seen.add(id);
+    out.push(x);
+    queue.push(...x.parents);
+  }
+  return out;
+}
+
+/** Commits on `head` that `base` doesn't have, oldest first. */
+function commitsBetween(sim: Sim, repo: string, base: string, head: string) {
+  const have = new Set(history(sim, repo, base).map((x) => x.sha));
+  return history(sim, repo, head).filter((x) => !have.has(x.sha)).reverse();
+}
+
+function mergeBase(sim: Sim, repo: string, a: string, b: string): Json | undefined {
+  const mine = new Set(history(sim, repo, a).map((x) => x.sha));
+  return history(sim, repo, b).find((x) => mine.has(x.sha));
+}
+
+/** `theirs` merged into `ours`, or undefined on a conflict. */
+function mergeFiles(sim: Sim, base: Files, ours: Files, theirs: Files): Files | undefined {
+  const out = { ...ours };
+  for (const path of new Set([...Object.keys(base), ...Object.keys(theirs)])) {
+    const [b, o, t] = [base[path], ours[path], theirs[path]];
+    if (t === b || t === o) continue;
+    if (o === b) {
+      if (t) out[path] = t;
+      else delete out[path];
+      continue;
+    }
+    const [x, y, z] = [b, o, t].map((id) => bytesOf(sim, id));
+    const merged = b && o && t && ![x, y, z].some(isBinary) ? applyMerge(x.toString(), y.toString(), z.toString()) : undefined;
+    if (merged === undefined) return undefined;
+    out[path] = putBlob(sim, Buffer.from(merged));
+  }
+  return out;
+}
+
+function mergeTrees(sim: Sim, repo: string, base: string, head: string): Files | undefined {
+  const files = (id?: string): Files => (id && commitOf(sim, repo, id)?.files) || {};
+  return mergeFiles(sim, files(mergeBase(sim, repo, base, head)?.sha), files(base), files(head));
+}
+
+/** The two ends of a pull request. A merged or orphaned one remembers them. */
+function pullShas(sim: Sim, i: Json): { base: string; head: string } {
+  const at = (name: string) => sim.get("branches", `${i.repo}:${name}`)?.sha ?? "";
+  return { base: i.base_sha ?? at(i.base), head: i.head_sha ?? at(i.head) };
+}
+
+function diffOut(c: Ctx, repo: string, before: Files, after: Files, ref: string): Json[] {
+  return Object.keys(sorted({ ...before, ...after }))
+    .filter((path) => before[path] !== after[path])
+    .map((path) => {
+      const [a, b] = [bytesOf(c.sim, before[path]), bytesOf(c.sim, after[path])];
+      const d = isBinary(a) || isBinary(b) ? { additions: 0, deletions: 0 } : patchOf(a.toString(), b.toString());
+      return {
+        sha: after[path] ?? before[path],
+        filename: path,
+        status: !before[path] ? "added" : !after[path] ? "removed" : "modified",
+        additions: d.additions,
+        deletions: d.deletions,
+        changes: d.additions + d.deletions,
+        blob_url: `https://github.com/${repo}/blob/${ref}/${path}`,
+        raw_url: `https://github.com/${repo}/raw/${ref}/${path}`,
+        contents_url: `${c.base}/repos/${repo}/contents/${encodeURIComponent(path)}?ref=${ref}`,
+        ...("patch" in d ? { patch: d.patch } : {}),
+      };
+    });
+}
+
+function pullFiles(c: Ctx, i: Json): Json[] {
+  const { base, head } = pullShas(c.sim, i);
+  return diffOut(c, i.repo, mergeBase(c.sim, i.repo, base, head)?.files ?? {}, commitOf(c.sim, i.repo, head)?.files ?? {}, head);
+}
+
+const UNSIGNED = { verified: false, reason: "unsigned", signature: null, payload: null, verified_at: null };
+const signature = ({ login: _login, ...who }: Json) => who;
+
+function commitOut(c: Ctx, x: Json) {
+  const at = `${c.base}/repos/${x.repo}`;
+  const person = (login: string | null) => (login && c.sim.get("users", login) ? userOut(c.sim.get("users", login), c.base) : null);
+  const tree = treeSha(x.files);
+  return {
+    sha: x.sha,
+    node_id: x.node_id,
+    commit: { author: signature(x.author), committer: signature(x.committer), message: x.message, tree: { sha: tree, url: `${at}/git/trees/${tree}` }, url: `${at}/git/commits/${x.sha}`, comment_count: 0, verification: UNSIGNED },
+    url: `${at}/commits/${x.sha}`,
+    html_url: `https://github.com/${x.repo}/commit/${x.sha}`,
+    comments_url: `${at}/commits/${x.sha}/comments`,
+    author: person(x.author.login),
+    committer: person(x.committer.login),
+    parents: x.parents.map((p: string) => ({ sha: p, url: `${at}/commits/${p}`, html_url: `https://github.com/${x.repo}/commit/${p}` })),
+  };
+}
+
+const parentFiles = (sim: Sim, x: Json): Files => (x.parents[0] && commitOf(sim, x.repo, x.parents[0])?.files) || {};
+
+/** One file or folder, as GET /contents lists it. */
+function entryOut(c: Ctx, repo: string, path: string, ref: string, blob?: string) {
+  const url = `${c.base}/repos/${repo}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${ref}`;
+  const git = blob ? `${c.base}/repos/${repo}/git/blobs/${blob}` : `${c.base}/repos/${repo}/git/trees/${ref}`;
+  const html = `https://github.com/${repo}/${blob ? "blob" : "tree"}/${ref}/${path}`;
+  return {
+    name: path.split("/").at(-1),
+    path,
+    sha: blob ?? createHash("sha1").update(`${ref}:${path}`).digest("hex"),
+    size: blob ? c.sim.get("blobs", blob).size : 0,
+    url,
+    html_url: html,
+    git_url: git,
+    download_url: blob ? `https://raw.githubusercontent.com/${repo}/${ref}/${path}` : null,
+    type: blob ? "file" : "dir",
+    _links: { self: url, git, html },
+  };
+}
+
+/** The names directly inside a folder ("" is the root): each file with its blob, each folder without one. */
+function folder(files: Files, dir: string): [string, string | undefined][] {
+  const prefix = dir ? `${dir}/` : "";
+  const out = new Map<string, string | undefined>();
+  for (const [path, blob] of Object.entries(files)) {
+    if (!path.startsWith(prefix)) continue;
+    const rest = path.slice(prefix.length);
+    const cut = rest.indexOf("/");
+    if (cut < 0) out.set(path, blob);
+    else out.set(prefix + rest.slice(0, cut), undefined);
+  }
+  return [...out].sort(([a], [b]) => (a < b ? -1 : 1));
+}
+
+function fileOut(c: C, r: Json, path: string, ref: string, blob: string): Res {
+  if (String(c.req.headers.accept ?? "").includes("raw")) return { status: 200, body: bytesOf(c.sim, blob), headers: { "content-type": "application/vnd.github.raw+json; charset=utf-8" } };
+  const content = c.sim.get("blobs", blob).content.replace(/.{1,60}/g, "$&\n");
+  return ok({ ...entryOut(c, r.id, path, ref, blob), content, encoding: "base64" });
+}
+
+function push(c: Ctx, r: Json, branch: Json, to: string) {
+  const before = branch.sha;
+  const commits = commitsBetween(c.sim, r.id, before, to);
+  branch.sha = to;
+  r.updated_at = iso(c.sim.now());
+  const line = (x: Json) => {
+    const files = diffOut(c, r.id, parentFiles(c.sim, x), x.files, x.sha);
+    const named = (s: string) => files.filter((f) => f.status === s).map((f) => f.filename);
+    const who = ({ name, email, login }: Json) => ({ name, email, ...(login ? { username: login } : {}) });
+    return { id: x.sha, tree_id: treeSha(x.files), distinct: true, message: x.message, timestamp: x.committer.date, url: `https://github.com/${r.id}/commit/${x.sha}`, author: who(x.author), committer: who(x.committer), added: named("added"), removed: named("removed"), modified: named("modified") };
+  };
+  event(c, r, "push", {
+    ref: `refs/heads/${branch.name}`,
+    before,
+    after: to,
+    created: false,
+    deleted: false,
+    forced: !history(c.sim, r.id, to).some((x) => x.sha === before),
+    base_ref: null,
+    compare: `https://github.com/${r.id}/compare/${before.slice(0, 12)}...${to.slice(0, 12)}`,
+    commits: commits.map(line),
+    head_commit: line(commitOf(c.sim, r.id, to)),
+    pusher: { name: c.me?.login, email: c.me?.email },
+  });
+}
+
+const self = (c: Ctx): Who => ({ name: c.me!.name, email: c.me!.email, login: c.me!.login });
+
+type Write = { r: Json; branch: Json; tip: Json; current?: string; author: Who; committer: Who };
+
+/** The checks PUT and DELETE /contents share; returns the branch and its tip. */
+function fileWrite(c: C, p: Json): Res | Write {
+  const r = repoOf(c, p);
+  if (!r) return notFound();
+  const bad = needWrite(c, r);
+  if (bad) return bad;
+  if (!c.b.message) return lacks("message");
+  if (p.path.split("/").some((x: string) => !x || x === "." || x === ".." || x === ".git")) return unprocessable("path contains a malformed path component");
+  for (const who of ["author", "committer"]) for (const k of ["name", "email"]) if (c.b[who] && !c.b[who][k]) return lacks(k);
+  const name = c.b.branch ?? r.default_branch;
+  const branch = c.sim.get("branches", `${r.id}:${name}`);
+  if (!branch) return fail(404, `Branch ${name} not found`);
+  const tip = commitOf(c.sim, r.id, branch.sha);
+  const committer = c.b.committer ?? self(c);
+  const current = tip.files[p.path];
+  if (current && !c.b.sha) return lacks("sha");
+  if (current && c.b.sha !== current) return fail(409, `${p.path} does not match ${c.b.sha}`);
+  return { r, branch, tip, current, committer, author: c.b.author ?? committer };
+}
+
+const lacks = (field: string) => unprocessable(`Invalid request.\n\n"${field}" wasn't supplied.`);
+
+function writeOut(c: C, x: Json, content: Json, status: number): Res {
+  const { commit, sha: id, node_id, html_url, parents } = commitOut(c, x);
+  const { comment_count: _c, ...rest } = commit;
+  return ok({ content, commit: { sha: id, node_id, html_url, ...rest, parents } }, status);
+}
+
+function readContents(c: C, p: Json): Res {
+  const r = repoOf(c, p);
+  if (!r) return notFound();
+  const asked = c.q.get("ref");
+  const tip = resolve(c.sim, r, asked);
+  if (!tip) return fail(404, `No commit found for the ref ${asked}`);
+  const ref = asked || r.default_branch;
+  const path = p.path ?? "";
+  if (tip.files[path]) return fileOut(c, r, path, ref, tip.files[path]);
+  const inside = folder(tip.files, path);
+  if (!inside.length && path) return notFound();
+  const entries = inside.map(([name, blob]) => entryOut(c, r.id, name, ref, blob));
+  return ok(String(c.req.headers.accept ?? "").includes("object") ? { ...entryOut(c, r.id, path, ref), entries } : entries);
+}
+
+function refIn(c: C, p: Json) {
+  const r = repoOf(c, p);
+  const m = /^heads\/(.+)$/.exec(p.ref);
+  return { r, branch: r && m ? c.sim.get("branches", `${r.id}:${m[1]}`) : undefined };
+}
+
+const refOut = (c: Ctx, r: Json, b: Json) => ({ ref: `refs/heads/${b.name}`, node_id: b.node_id, url: `${c.base}/repos/${r.id}/git/refs/heads/${b.name}`, object: { sha: b.sha, type: "commit", url: `${c.base}/repos/${r.id}/git/commits/${b.sha}` } });
+
+const gitRoutes: Route<C>[] = [
+  [
+    "GET",
+    "/repos/:owner/:repo/readme",
+    (c, p) => {
+      const r = repoOf(c, p);
+      const tip = r && resolve(c.sim, r, c.q.get("ref"));
+      const path = tip && Object.keys(tip.files).find((f) => /^readme(\.\w+)?$/i.test(f));
+      return path ? fileOut(c, r, path, c.q.get("ref") ?? r.default_branch, tip.files[path]) : notFound();
+    },
+  ],
+  ["GET", "/repos/:owner/:repo/contents", readContents],
+  ["GET", "/repos/:owner/:repo/contents/:path*", readContents],
+  [
+    "PUT",
+    "/repos/:owner/:repo/contents/:path*",
+    (c, p) => {
+      const w = fileWrite(c, p);
+      if (isRes(w)) return w;
+      if (typeof c.b.content !== "string") return lacks("content");
+      const raw = c.b.content.replace(/\s/g, "");
+      if (!/^[A-Za-z0-9+/]*={0,2}$/.test(raw) || raw.length % 4 !== 0) return unprocessable("content is not valid Base64");
+      if (Object.keys(w.tip.files).some((f) => f.startsWith(`${p.path}/`) || p.path.startsWith(`${f}/`))) return unprocessable("path is a folder, or a file stands where it needs one");
+      const blob = putBlob(c.sim, Buffer.from(raw, "base64"));
+      const x = addCommit(c.sim, w.r.id, { ...w.tip.files, [p.path]: blob }, String(c.b.message), [w.tip.sha], w.author, w.committer);
+      push(c, w.r, w.branch, x.sha);
+      return writeOut(c, x, entryOut(c, w.r.id, p.path, w.branch.name, blob), w.current ? 200 : 201);
+    },
+  ],
+  [
+    "DELETE",
+    "/repos/:owner/:repo/contents/:path*",
+    (c, p) => {
+      // Octokit sends a DELETE's parameters in the body; other clients may use the query string.
+      c.b = { ...Object.fromEntries(c.q), ...c.b };
+      const w = fileWrite(c, p);
+      if (isRes(w)) return w;
+      if (!w.current) return notFound();
+      const { [p.path]: _gone, ...files } = w.tip.files;
+      const x = addCommit(c.sim, w.r.id, files, String(c.b.message), [w.tip.sha], w.author, w.committer);
+      push(c, w.r, w.branch, x.sha);
+      return writeOut(c, x, null, 200);
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/commits",
+    (c, p) => {
+      const r = repoOf(c, p);
+      const tip = r && resolve(c.sim, r, c.q.get("sha"));
+      if (!tip) return notFound();
+      const [path, author, since, until] = ["path", "author", "since", "until"].map((k) => c.q.get(k));
+      const touches = (x: Json) => diffOut(c, r.id, parentFiles(c.sim, x), x.files, x.sha).some((f) => f.filename === path || f.filename.startsWith(`${path}/`));
+      const rows = history(c.sim, r.id, tip.sha).filter(
+        (x) => (!author || x.author.login === author || x.author.email === author) && (!since || x.committer.date >= since) && (!until || x.committer.date <= until) && (!path || touches(x)),
+      );
+      rows.sort((a, b) => (a.committer.date < b.committer.date ? 1 : a.committer.date > b.committer.date ? -1 : 0));
+      return paginate(c, rows.map((x) => commitOut(c, x)));
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/commits/:ref*",
+    (c, p) => {
+      const r = repoOf(c, p);
+      if (!r) return notFound();
+      const x = resolve(c.sim, r, p.ref);
+      if (!x) return unprocessable(`No commit found for SHA: ${p.ref}`);
+      const files = diffOut(c, r.id, parentFiles(c.sim, x), x.files, x.sha);
+      const n = (k: string) => files.reduce((t, f) => t + f[k], 0);
+      return ok({ ...commitOut(c, x), stats: { total: n("changes"), additions: n("additions"), deletions: n("deletions") }, files });
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/compare/:range*",
+    (c, p) => {
+      const r = repoOf(c, p);
+      const [a, b] = p.range.split("...");
+      const base = r && a && resolve(c.sim, r, a);
+      const head = r && b && resolve(c.sim, r, b);
+      if (!base || !head) return notFound();
+      const ahead = commitsBetween(c.sim, r.id, base.sha, head.sha);
+      const behind = commitsBetween(c.sim, r.id, head.sha, base.sha).length;
+      const common = mergeBase(c.sim, r.id, base.sha, head.sha);
+      const html = `https://github.com/${r.id}/compare/${a}...${b}`;
+      return ok({
+        url: `${c.base}/repos/${r.id}/compare/${a}...${b}`,
+        html_url: html,
+        permalink_url: html,
+        diff_url: `${html}.diff`,
+        patch_url: `${html}.patch`,
+        base_commit: commitOut(c, base),
+        merge_base_commit: commitOut(c, common ?? base),
+        status: ahead.length && behind ? "diverged" : ahead.length ? "ahead" : behind ? "behind" : "identical",
+        ahead_by: ahead.length,
+        behind_by: behind,
+        total_commits: ahead.length,
+        commits: ahead.map((x) => commitOut(c, x)),
+        files: diffOut(c, r.id, common?.files ?? {}, head.files, head.sha),
+      });
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/git/trees/:sha*",
+    (c, p) => {
+      const r = repoOf(c, p);
+      const x = r && (resolve(c.sim, r, p.sha) ?? Object.values(c.sim.table("commits")).find((y) => y.repo === r.id && treeSha(y.files) === p.sha));
+      if (!x) return notFound();
+      const all = c.q.has("recursive");
+      const row = (path: string, blob?: string) => {
+        const e = entryOut(c, r.id, path, x.sha, blob);
+        return { path, mode: blob ? "100644" : "040000", type: blob ? "blob" : "tree", sha: e.sha, ...(blob ? { size: e.size } : {}), url: e.git_url };
+      };
+      const walk = (dir: string): Json[] => folder(x.files, dir).flatMap(([path, blob]) => (blob || !all ? [row(path, blob)] : [row(path), ...walk(path)]));
+      const id = treeSha(x.files);
+      return ok({ sha: id, url: `${c.base}/repos/${r.id}/git/trees/${id}`, tree: walk(""), truncated: false });
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/git/blobs/:sha",
+    (c, p) => {
+      const r = repoOf(c, p);
+      if (!r || !Object.values(c.sim.table("commits")).some((x) => x.repo === r.id && Object.values(x.files).includes(p.sha))) return notFound();
+      const b = c.sim.get("blobs", p.sha)!;
+      return ok({ sha: b.id, node_id: `B_${b.id.slice(0, 16)}`, size: b.size, url: `${c.base}/repos/${r.id}/git/blobs/${b.id}`, content: b.content, encoding: "base64" });
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/git/ref/:ref*",
+    (c, p) => {
+      const { r, branch } = refIn(c, p);
+      return branch ? ok(refOut(c, r!, branch)) : notFound();
+    },
+  ],
+  [
+    "PATCH",
+    "/repos/:owner/:repo/git/refs/:ref*",
+    (c, p) => {
+      const { r, branch } = refIn(c, p);
+      if (!r) return notFound();
+      const bad = needWrite(c, r);
+      if (bad) return bad;
+      if (!branch) return unprocessable("Reference does not exist");
+      const to = commitOf(c.sim, r.id, String(c.b.sha ?? ""));
+      if (!to) return unprocessable("Object does not exist");
+      if (!c.b.force && !history(c.sim, r.id, to.sha).some((x) => x.sha === branch.sha)) return unprocessable("Update is not a fast forward");
+      push(c, r, branch, to.sha);
+      return ok(refOut(c, r, branch));
+    },
+  ],
+  [
+    "DELETE",
+    "/repos/:owner/:repo/git/refs/:ref*",
+    (c, p) => {
+      const { r, branch } = refIn(c, p);
+      if (!r) return notFound();
+      const bad = needWrite(c, r);
+      if (bad) return bad;
+      if (!branch) return unprocessable("Reference does not exist");
+      if (branch.name === r.default_branch) return unprocessable("Cannot delete the default branch");
+      for (const i of Object.values(c.sim.table("issues")).filter((x) => x.repo === r.id && x.is_pr && x.head === branch.name && !x.head_sha)) {
+        Object.assign(i, { head_sha: branch.sha, base_sha: pullShas(c.sim, i).base });
+        if (i.state !== "open") continue;
+        // GitHub closes a pull request whose branch is deleted.
+        Object.assign(i, { state: "closed", closed_at: iso(c.sim.now()), closed_by: c.me!.login });
+        event(c, r, "pull_request", { action: "closed", number: i.number, pull_request: pullOut(c, i) });
+      }
+      delete c.sim.table("branches")[branch.id];
+      event(c, r, "delete", { ref: branch.name, ref_type: "branch", pusher_type: "user" });
+      return { status: 204, body: "" };
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/pulls/:number/files",
+    (c, p) => {
+      const { i } = issueIn(c, p);
+      return i?.is_pr ? paginate(c, pullFiles(c, i)) : notFound();
+    },
+  ],
+  [
+    "GET",
+    "/repos/:owner/:repo/pulls/:number/commits",
+    (c, p) => {
+      const { i } = issueIn(c, p);
+      if (!i?.is_pr) return notFound();
+      const { base, head } = pullShas(c.sim, i);
+      return paginate(c, commitsBetween(c.sim, i.repo, base, head).map((x) => commitOut(c, x)));
+    },
+  ],
+];
 
 // ---------- helpers ----------
 
@@ -326,6 +782,7 @@ function publicUser(c: C, u: Json) {
 }
 
 const routes: Route<C>[] = [
+  ...gitRoutes,
   ["GET", "/user", (c) => needAuth(c) ?? ok({ ...publicUser(c, c.me), email: c.me.email, private_gists: 0, total_private_repos: 0, owned_private_repos: 0, disk_usage: 0, collaborators: 0, two_factor_authentication: true, plan: { name: "free", space: 976562499, private_repos: 10000, collaborators: 0 } })],
   [
     "GET",
@@ -375,7 +832,9 @@ const routes: Route<C>[] = [
     (c, p) => {
       const r = repoOf(c, p);
       const b = r && c.sim.get("branches", `${r.id}:${p.branch}`);
-      return b ? ok({ name: b.name, commit: { sha: b.sha }, protected: b.name === r.default_branch }) : fail(404, "Branch not found");
+      if (!b) return fail(404, "Branch not found");
+      const at = `${c.base}/repos/${r.id}/branches/${encodeURIComponent(b.name)}`;
+      return ok({ name: b.name, commit: commitOut(c, commitOf(c.sim, r.id, b.sha)), _links: { self: at, html: `https://github.com/${r.id}/tree/${b.name}` }, protected: b.name === r.default_branch, protection: { enabled: b.name === r.default_branch, required_status_checks: { enforcement_level: "off", contexts: [], checks: [] } }, protection_url: `${at}/protection` });
     },
   ],
   [
@@ -388,11 +847,11 @@ const routes: Route<C>[] = [
       if (bad) return bad;
       const m = /^refs\/heads\/(.+)$/.exec(String(c.b.ref ?? ""));
       if (!m) return unprocessable("Reference name must start with 'refs/' and have at least two slashes.");
-      if (!Object.values(c.sim.table("branches")).some((b) => b.repo === r.id && b.sha === c.b.sha)) return unprocessable("Object does not exist");
+      if (!commitOf(c.sim, r.id, c.b.sha)) return unprocessable("Object does not exist");
       if (c.sim.get("branches", `${r.id}:${m[1]}`)) return unprocessable("Reference already exists");
-      const branch = c.sim.put("branches", { id: `${r.id}:${m[1]}`, repo: r.id, name: m[1], sha: sha(c.sim) });
+      const branch = c.sim.put("branches", { id: `${r.id}:${m[1]}`, repo: r.id, name: m[1], sha: c.b.sha, node_id: c.sim.id("REF", 16) });
       event(c, r, "create", { ref: m[1], ref_type: "branch", master_branch: r.default_branch });
-      return ok({ ref: c.b.ref, node_id: c.sim.id("REF", 16), url: `${c.base}/repos/${r.id}/git/${c.b.ref}`, object: { type: "commit", sha: branch.sha } }, 201);
+      return ok(refOut(c, r, branch), 201);
     },
   ],
 
@@ -647,7 +1106,8 @@ const routes: Route<C>[] = [
       if (!base) return invalid("PullRequest", "base", "missing_field");
       if (!c.sim.get("branches", `${r.id}:${head}`)) return invalid("PullRequest", "head");
       if (!c.sim.get("branches", `${r.id}:${base}`)) return invalid("PullRequest", "base");
-      if (head === base) return { status: 422, body: { message: "Validation Failed", errors: [{ resource: "PullRequest", code: "custom", message: `No commits between ${base} and ${head}` }], documentation_url: DOCS, status: "422" } };
+      const tip = (name: string) => c.sim.get("branches", `${r.id}:${name}`)!.sha;
+      if (!commitsBetween(c.sim, r.id, tip(base), tip(head)).length) return { status: 422, body: { message: "Validation Failed", errors: [{ resource: "PullRequest", code: "custom", message: `No commits between ${base} and ${head}` }], documentation_url: DOCS, status: "422" } };
       if (Object.values(c.sim.table("issues")).some((i) => i.repo === r.id && i.is_pr && i.state === "open" && i.head === head && i.base === base)) {
         return { status: 422, body: { message: "Validation Failed", errors: [{ resource: "PullRequest", code: "custom", message: `A pull request already exists for ${r.owner}:${head}.` }], documentation_url: DOCS, status: "422" } };
       }
@@ -733,13 +1193,26 @@ const routes: Route<C>[] = [
       const bad = needWrite(c, r);
       if (bad) return bad;
       if (c.b.merge_method && !["merge", "squash", "rebase"].includes(c.b.merge_method)) return invalid("PullRequest", "merge_method");
-      const head = c.sim.get("branches", `${r.id}:${i.head}`);
-      if (c.b.sha && head && c.b.sha !== head.sha) return fail(409, "Head branch was modified. Review and try the merge again.");
-      if (i.merged_at || i.state !== "open" || !i.mergeable) return fail(405, "Pull Request is not mergeable");
+      const { head, base: baseSha } = pullShas(c.sim, i);
+      if (c.b.sha && c.b.sha !== head) return fail(409, "Head branch was modified. Review and try the merge again.");
+      if (i.merged_at || i.state !== "open") return fail(405, "Pull Request is not mergeable");
+      const files = i.mergeable && mergeTrees(c.sim, r.id, baseSha, head);
+      if (!files) return fail(405, "Pull Request is not mergeable");
       if (i.draft) return fail(405, "Pull Request is still a draft");
-      const base = c.sim.get("branches", `${r.id}:${i.base}`);
-      i.merge_sha = sha(c.sim);
-      base.sha = i.merge_sha;
+      const text = (title: string, body: string) => [c.b.commit_title ?? title, c.b.commit_message ?? body].filter(Boolean).join("\n\n");
+      const commits = commitsBetween(c.sim, r.id, baseSha, head);
+      let tip = baseSha;
+      if (c.b.merge_method === "rebase") {
+        for (const x of commits.filter((y) => y.parents.length < 2)) {
+          const next = mergeFiles(c.sim, parentFiles(c.sim, x), commitOf(c.sim, r.id, tip).files, x.files);
+          if (!next) return fail(405, "This branch can't be rebased");
+          tip = addCommit(c.sim, r.id, next, x.message, [tip], x.author, self(c)).sha;
+        }
+      } else if (c.b.merge_method === "squash") {
+        tip = addCommit(c.sim, r.id, files, text(`${i.title} (#${i.number})`, commits.length > 1 ? commits.map((x) => `* ${x.message}`).join("\n\n") : ""), [baseSha], self(c)).sha;
+      } else tip = addCommit(c.sim, r.id, files, text(`Merge pull request #${i.number} from ${r.owner}/${i.head}`, i.title), [baseSha, head], self(c)).sha;
+      Object.assign(i, { merge_sha: tip, head_sha: head, base_sha: baseSha });
+      push(c, r, c.sim.get("branches", `${r.id}:${i.base}`)!, tip);
       i.merged_at = iso(c.sim.now());
       i.merged_by = c.me.login;
       i.state = "closed";
@@ -783,7 +1256,7 @@ const routes: Route<C>[] = [
       if (i.user === c.me.login && ev === "REQUEST_CHANGES") return unprocessable("Unprocessable Entity: Review Can not request changes on your own pull request");
       if ((ev === "REQUEST_CHANGES" || ev === "COMMENT") && !c.b.body) return unprocessable(`Unprocessable Entity: Review body is required for ${ev}`);
       const num = c.sim.next("gh_num") + 3_000_000;
-      const x = c.sim.put("reviews", { id: String(num), num, pr: i.id, repo: r.id, user: c.me.login, body: c.b.body ?? "", state: states[ev], submitted_at: ev === "PENDING" ? null : iso(c.sim.now()), commit_id: c.sim.get("branches", `${r.id}:${i.head}`)?.sha });
+      const x = c.sim.put("reviews", { id: String(num), num, pr: i.id, repo: r.id, user: c.me.login, body: c.b.body ?? "", state: states[ev], submitted_at: ev === "PENDING" ? null : iso(c.sim.now()), commit_id: pullShas(c.sim, i).head });
       const out = reviewOut(c, x);
       if (ev !== "PENDING") event(c, r, "pull_request_review", { action: "submitted", review: out, pull_request: pullOut(c, i) });
       return ok(out);
@@ -883,12 +1356,33 @@ function person(sim: Sim, login: string, name: string, extra: Json = {}) {
   return sim.put("users", { id: login, login, name, email: `${login}@users.noreply.example`, num: sim.next("gh_user") + 9000, node_id: sim.id("U_kg", 16), type: "User", ...extra });
 }
 
-function repo(sim: Sim, full: string, description: string, maintainers: string[] = [], collaborators: string[] = []) {
+function repo(sim: Sim, full: string, description: string, files: Record<string, string>, message: string, maintainers: string[] = [], collaborators: string[] = []) {
   const [owner, name] = full.split("/");
   const at = iso(sim.now());
   sim.put("repos", { id: full, owner, name, num: sim.next("gh_repo") + 70000, node_id: sim.id("R_kg", 16), private: false, description, default_branch: "main", maintainers, collaborators, created_at: at, updated_at: at });
-  sim.put("branches", { id: `${full}:main`, repo: full, name: "main", sha: sha(sim) });
+  const u = sim.get("users", maintainers[0] ?? owner)!;
+  const tree = Object.fromEntries(Object.entries(files).map(([path, text]) => [path, putBlob(sim, Buffer.from(text))]));
+  const first = addCommit(sim, full, tree, message, [], { name: u.name, email: u.email, login: u.login });
+  sim.put("branches", { id: `${full}:main`, repo: full, name: "main", sha: first.sha, node_id: sim.id("REF", 16) });
 }
+
+const WIDGETS: Record<string, string> = {
+  "README.md": "# Widgets\n\nWidgets for every occasion.\n\n## Use it\n\nYou recieve one widget per call:\n\n    npm install widgets\n",
+  "package.json": `${JSON.stringify({ name: "widgets", version: "1.4.0", type: "module", main: "src/cart.js" }, null, 2)}\n`,
+  "src/cart.js": "export function total(items) {\n  return items.reduce((sum, item) => sum + item.price * item.quantity, 0);\n}\n",
+  "src/login.js": `import { exchange, authorizeUrl } from "./sso.js";
+
+export function login(provider, returnTo) {
+  return { redirect: authorizeUrl(provider, { state: encodeURIComponent(returnTo) }) };
+}
+
+export async function callback(request) {
+  const { code } = request.query;
+  const user = await exchange(code);
+  return { redirect: "/", user };
+}
+`,
+};
 
 export const github: Vendor = {
   name: "github",
@@ -922,31 +1416,39 @@ export const github: Vendor = {
   },
   scenarios: {
     empty: {
-      description: "The agent account octo-agent with one empty repo, octo-agent/sandbox.",
+      description: "The agent account octo-agent with one repo, octo-agent/sandbox, that holds only a README.",
       load(sim) {
         person(sim, "octo-agent", "Octo Agent", { agent: true });
-        repo(sim, "octo-agent/sandbox", "Scratch space");
+        repo(sim, "octo-agent/sandbox", "Scratch space", { "README.md": "# sandbox\n\nScratch space\n" }, "Initial commit");
       },
     },
     widgets: {
-      description: "acme/widgets: maintainer mona, contributor lin, the agent as collaborator; 3 issues (1 closed), an open PR that fixes #1, labels and branches.",
+      description: "acme/widgets: maintainer mona, contributor lin, the agent as collaborator; 3 issues (1 closed), an open PR that fixes #1, labels, a few source files, and branches with commits.",
       load(sim) {
         person(sim, "octo-agent", "Octo Agent", { agent: true });
         person(sim, "mona", "Mona Lisa");
         person(sim, "lin", "Lin Wu");
         person(sim, "acme", "Acme Corp", { type: "Organization" });
-        repo(sim, "acme/widgets", "Widgets for every occasion", ["mona"], ["octo-agent"]);
+        repo(sim, "acme/widgets", "Widgets for every occasion", WIDGETS, "Start the widget shop", ["mona"], ["octo-agent"]);
         for (const [name, color] of [
           ["bug", "d73a4a"],
           ["enhancement", "a2eeef"],
           ["good first issue", "7057ff"],
         ]) ensureLabel(sim, "acme/widgets", name).color = color;
-        for (const b of ["fix-login", "docs-typo"]) sim.put("branches", { id: `acme/widgets:${b}`, repo: "acme/widgets", name: b, sha: sha(sim) });
         const call = (login: string, method: string, path: string, body: Json = {}) => {
           sim.clock += 3_600_000;
           const q = new URLSearchParams();
           dispatch(routes, method, path, { req: { method, path, query: q, headers: {}, body }, sim, b: body, q, me: sim.get("users", login), base: "http://127.0.0.1" });
         };
+        const edit = (login: string, branch: string, path: string, message: string, change: (text: string) => string) => {
+          const main = sim.get("branches", "acme/widgets:main")!.sha;
+          const blob = commitOf(sim, "acme/widgets", main).files[path];
+          call(login, "POST", "/repos/acme/widgets/git/refs", { ref: `refs/heads/${branch}`, sha: main });
+          call(login, "PUT", `/repos/acme/widgets/contents/${path}`, { branch, message, sha: blob, content: Buffer.from(change(bytesOf(sim, blob).toString())).toString("base64") });
+        };
+        edit("mona", "fix-login", "src/login.js", "Keep the state param through the SSO redirect", (t) =>
+          t.replace("const { code } = request.query;", 'const { code, state } = request.query;\n  if (!state) throw new Error("the SSO redirect lost its state");').replace('redirect: "/"', "redirect: decodeURIComponent(state)"));
+        edit("octo-agent", "docs-typo", "README.md", "Fix a typo in the README", (t) => t.replace("recieve", "receive"));
         call("lin", "POST", "/repos/acme/widgets/issues", { title: "Login fails with SSO", body: "After the SSO redirect I land on a blank page." });
         call("mona", "POST", "/repos/acme/widgets/issues/1/labels", { labels: ["bug"] });
         call("mona", "POST", "/repos/acme/widgets/issues/1/comments", { body: "Confirmed on staging. The callback drops the state param." });

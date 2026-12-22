@@ -11,7 +11,7 @@ type Info = { name: string; title: string };
 async function api<T = Json>(path: string, method = "GET", body?: unknown): Promise<T> {
   const r = await fetch(`/api${path}`, { method, headers: body === undefined ? undefined : { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = await r.json();
-  if (!r.ok) throw new Error(data?.error ?? `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(data?.error?.message ?? data?.error ?? data?.message ?? `HTTP ${r.status}`);
   return data;
 }
 
@@ -27,6 +27,33 @@ const act = (sim: string, req: { method?: string; path: string; headers?: Record
 const rows = (t?: Record<string, Json>) => Object.values(t ?? {});
 const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+
+const ICONS = {
+  close: "M4 4l8 8M12 4l-8 8",
+  back: "M13 8H3M7 4L3 8l4 4",
+  lock: "M4 7.5h8v6H4zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5",
+  issue: "M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 7.5v1",
+  pull: "M4 6v4M4 6a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM4 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 10V6a2 2 0 0 0-2-2H8M10 2L8 4l2 2M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+};
+const Icon = ({ name, label }: { name: keyof typeof ICONS; label?: string }) => (
+  <svg className="v-icon" viewBox="0 0 16 16" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <path d={ICONS[name]} />
+  </svg>
+);
+
+/** What a GET through the vendor's API returns now, asked again whenever the simulator changes. */
+function useRead<T = Json>(sim: string, path: string, headers: Record<string, string>, tick: number, query?: Record<string, string>) {
+  const [data, setData] = useState<{ key: string; body: T }>();
+  const key = `${path}?${new URLSearchParams(query)}`;
+  useEffect(() => {
+    let current = true;
+    api(`/sims/${sim}/act`, "POST", { method: "GET", path, headers, query }).then((body) => current && setData({ key, body }), () => {});
+    return () => {
+      current = false;
+    };
+  }, [sim, key, tick]);
+  return data?.key === key ? data.body : undefined;
+}
 
 export const VENDOR_VIEWS: Record<string, string> = { slack: "Workspace", stripe: "Dashboard", github: "Repository" };
 
@@ -64,7 +91,7 @@ function SlackMessage({ m, users, channels, onThread }: { m: Json; users: Record
   const name = u.real_name || u.profile?.real_name || u.name;
   return (
     <div className="sl-msg">
-      <div className="sl-avatar" style={{ background: `hsl(${hue(m.user ?? name)} 45% 42%)` }} aria-hidden>
+      <div className="sl-avatar" style={{ background: `hsl(${hue(m.user ?? name)} 45% 32%)` }} aria-hidden>
         {initials(name)}
       </div>
       <div className="sl-body">
@@ -109,6 +136,7 @@ function SlackComposer({ sim, channel, thread, people, placeholder, onError }: {
       onError((e as Error).message);
     }
   };
+  if (!people.length) return <p className="sl-empty">No person is a member here, so only the app can post.</p>;
   return (
     <div className="sl-composer">
       <textarea
@@ -151,16 +179,22 @@ function SlackWorkspace({ sim, tick, onError }: { sim: string; tick: number; onE
   const users = state.users ?? {};
   const channels = state.channels ?? {};
   const list = rows(channels).filter((c) => !c.is_archived);
-  const named = list.filter((c) => !c.is_im).sort((a, b) => a.name.localeCompare(b.name));
-  const dms = list.filter((c) => c.is_im);
+  const isDm = (c: Json) => c.is_im || c.is_mpim;
+  const named = list.filter((c) => !isDm(c)).sort((a, b) => a.name.localeCompare(b.name));
+  const dms = list.filter(isDm);
   const current = channels[open ?? ""] ?? named.find((c) => c.is_general) ?? named[0];
   const messages = rows(state.messages).filter((m) => m.channel === current?.id).sort((a, b) => Number(a.ts) - Number(b.ts));
   const top = messages.filter((m) => !m.thread_ts || m.thread_ts === m.ts);
   const parent = messages.find((m) => m.ts === thread);
   const replies = messages.filter((m) => m.thread_ts === thread && m.ts !== thread);
-  const people = rows(users).filter((u) => !u.is_bot && !u.deleted);
+  // Only members can post, as in Slack.
+  const people = rows(users).filter((u) => !u.is_bot && !u.deleted && current?.members.includes(u.id));
   const team = rows(state.team)[0];
-  const dmName = (c: Json) => users[c.user]?.real_name || users[c.user]?.name || c.user;
+  // Named after the people in it, since the view belongs to no one member.
+  const dmName = (c: Json) => {
+    const humans = c.members.filter((id: string) => !users[id]?.is_bot);
+    return (humans.length ? humans : c.members).map((id: string) => users[id]?.real_name || users[id]?.name || id).join(", ");
+  };
   const choose = (id: string) => {
     setOpen(id);
     setThread(undefined);
@@ -172,7 +206,7 @@ function SlackWorkspace({ sim, tick, onError }: { sim: string; tick: number; onE
         <div className="sl-section">Channels</div>
         {named.map((c) => (
           <button key={c.id} className={c.id === current?.id ? "sl-chan on" : "sl-chan"} onClick={() => choose(c.id)}>
-            <span aria-hidden>{c.is_private ? "◆" : "#"}</span> {c.name}
+            {c.is_private ? <Icon name="lock" label="Private channel" /> : <span aria-hidden>#</span>} {c.name}
           </button>
         ))}
         {!!dms.length && <div className="sl-section">Direct messages</div>}
@@ -186,22 +220,22 @@ function SlackWorkspace({ sim, tick, onError }: { sim: string; tick: number; onE
         {current && (
           <>
             <header className="sl-header">
-              <h3>{current.is_im ? dmName(current) : `# ${current.name}`}</h3>
+              <h2>{isDm(current) ? dmName(current) : `# ${current.name}`}</h2>
               {current.topic?.value && <p>{current.topic.value}</p>}
             </header>
             <div className="sl-history">
               {top.length ? top.map((m) => <SlackMessage key={m.id} m={m} users={users} channels={channels} onThread={() => setThread(m.ts)} />) : <p className="sl-empty">No messages yet. Start the conversation.</p>}
             </div>
-            <SlackComposer sim={sim} channel={current.id} people={people} placeholder={`Message ${current.is_im ? dmName(current) : `#${current.name}`}`} onError={onError} />
+            <SlackComposer key={current.id} sim={sim} channel={current.id} people={people} placeholder={`Message ${isDm(current) ? dmName(current) : `#${current.name}`}`} onError={onError} />
           </>
         )}
       </section>
       {parent && current && (
         <aside className="sl-thread" aria-label="Thread">
           <header className="sl-header">
-            <h3>Thread</h3>
+            <h2>Thread</h2>
             <button className="sl-close" onClick={() => setThread(undefined)} aria-label="Close thread">
-              ×
+              <Icon name="close" />
             </button>
           </header>
           <div className="sl-history">
@@ -235,7 +269,7 @@ function chargeStatus(pi: Json, ch: Json | undefined): [string, string] {
   return ["Incomplete", "warn"];
 }
 
-const STRIPE_PAGES = ["Home", "Payments", "Customers", "Subscriptions", "Invoices"] as const;
+const STRIPE_PAGES = ["Home", "Payments", "Checkout", "Customers", "Subscriptions", "Invoices"] as const;
 
 function StripeDashboard({ sim, tick, onError }: { sim: string; tick: number; onError: (m: string) => void }) {
   const state = useSimState(sim, tick);
@@ -281,7 +315,7 @@ function StripeDashboard({ sim, tick, onError }: { sim: string; tick: number; on
         <section className="st-main">
           {page === "Home" && (
             <>
-              <h3>Today</h3>
+              <h2>Today</h2>
               <div className="st-tiles">
                 <div className="st-tile">
                   <span>Gross volume</span>
@@ -300,7 +334,7 @@ function StripeDashboard({ sim, tick, onError }: { sim: string; tick: number; on
                   <strong>{rows(customers).length}</strong>
                 </div>
               </div>
-              <h4>Recent payments</h4>
+              <h3>Recent payments</h3>
             </>
           )}
           {(page === "Home" || page === "Payments") && (
@@ -316,6 +350,45 @@ function StripeDashboard({ sim, tick, onError }: { sim: string; tick: number; on
                   </tr>
                 </thead>
                 <tbody>{(page === "Home" ? payments.slice(0, 5) : payments).map(paymentRow)}</tbody>
+              </table>
+            </div>
+          )}
+          {page === "Checkout" && !rows(state.checkout_sessions).length && <p>No Checkout Sessions yet. Create one through the API and its payment page opens from here.</p>}
+          {page === "Checkout" && !!rows(state.checkout_sessions).length && (
+            <div className="st-scroll">
+              <table className="st-table">
+                <thead>
+                  <tr>
+                    <th>Amount</th>
+                    <th>Status</th>
+                    <th>Items</th>
+                    <th>Customer</th>
+                    <th>Payment page</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows(state.checkout_sessions)
+                    .reverse()
+                    .map((cs) => (
+                      <tr key={cs.id}>
+                        <td className="st-amount">{money(cs.amount_total, cs.currency)}</td>
+                        <td>
+                          <span className={`st-pill ${cs.status === "complete" ? "ok" : cs.status === "open" ? "warn" : "neutral"}`}>{cs.status}</span>
+                        </td>
+                        <td>{cs._line_items.map((i: Json) => `${i.quantity} × ${i.description}`).join(", ")}</td>
+                        <td>{cs.customer_details?.email ?? cs.customer_email ?? who(cs.customer)}</td>
+                        <td>
+                          {cs.url ? (
+                            <a href={cs.url} target="_blank" rel="noreferrer">
+                              Open
+                            </a>
+                          ) : (
+                            "Closed"
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
               </table>
             </div>
           )}
@@ -435,13 +508,12 @@ function StripePayment({ sim, pi, charge, customer, refunds, onClose, onError }:
     <aside className="st-drawer" aria-label="Payment">
       <header>
         <div>
-          <span className="st-kicker">Payment</span>
-          <h3>
+          <h2>
             {money(pi.amount, pi.currency)} <span className={`st-pill ${tone}`}>{label}</span>
-          </h3>
+          </h2>
         </div>
         <button className="st-close" onClick={onClose} aria-label="Close payment">
-          ×
+          <Icon name="close" />
         </button>
       </header>
       <dl className="st-facts">
@@ -454,7 +526,7 @@ function StripePayment({ sim, pi, charge, customer, refunds, onClose, onError }:
         <dt>ID</dt>
         <dd className="st-mono">{pi.id}</dd>
       </dl>
-      <h4>Timeline</h4>
+      <h3>Timeline</h3>
       <ol className="st-timeline">
         <li>
           Payment {pi.status === "succeeded" ? "succeeded" : "started"}, {day(pi.created)}
@@ -482,9 +554,87 @@ function StripePayment({ sim, pi, charge, customer, refunds, onClose, onError }:
 
 // ---------- GitHub ----------
 
+/** Dark or light text, whichever reads better on a label's color. */
+function inkOn(hex: string) {
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? "#000" : "#fff";
+}
+
+const asUser = (login: string) => ({ authorization: `Bearer ghp_dashboard_as_${login}` });
+
+function Patch({ text }: { text: string }) {
+  return (
+    <pre className="gh-patch" tabIndex={0}>
+      {text.split("\n").map((l, i) => (
+        <span key={i} className={l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : undefined}>
+          {l || " "}
+        </span>
+      ))}
+    </pre>
+  );
+}
+
+function GitHubCode({ sim, repo, branches, login, tick }: { sim: string; repo: Json; branches: string[]; login: string; tick: number }) {
+  const [picked, setBranch] = useState<string>(repo.default_branch);
+  const [file, setFile] = useState<string>();
+  const branch = branches.includes(picked) ? picked : repo.default_branch;
+  const tree = useRead(sim, `/repos/${repo.id}/git/trees/${branch}`, asUser(login), tick, { recursive: "1" });
+  const files: string[] = (tree?.tree ?? []).filter((e: Json) => e.type === "blob").map((e: Json) => e.path);
+  const shown = file && files.includes(file) ? file : (files.find((f) => /^readme/i.test(f)) ?? files[0]);
+  const got = useRead(sim, `/repos/${repo.id}/contents/${shown ?? ""}`, asUser(login), tick, { ref: branch });
+  const text = typeof got?.content === "string" ? new TextDecoder().decode(Uint8Array.from(atob(got.content.replace(/\s/g, "")), (c) => c.charCodeAt(0))) : undefined;
+  return (
+    <div className="gh-code">
+      <div className="gh-files">
+        <select aria-label="Branch" value={branch} onChange={(e) => setBranch(e.target.value)}>
+          {branches.map((b) => (
+            <option key={b}>{b}</option>
+          ))}
+        </select>
+        {files.map((f) => (
+          <button key={f} className={f === shown ? "on" : ""} aria-pressed={f === shown} onClick={() => setFile(f)}>
+            {f}
+          </button>
+        ))}
+      </div>
+      <div className="gh-file">
+        <h2>{shown ?? "No files on this branch"}</h2>
+        {text !== undefined && <pre tabIndex={0}>{text.includes("\0") ? "Binary file" : text}</pre>}
+      </div>
+    </div>
+  );
+}
+
+function GitHubFiles({ sim, item, login, tick }: { sim: string; item: Json; login: string; tick: number }) {
+  const files = useRead<Json[]>(sim, `/repos/${item.repo}/pulls/${item.number}/files`, asUser(login), tick, { per_page: "100" });
+  if (!Array.isArray(files)) return null;
+  const sum = (k: string) => files.reduce((n, f) => n + f[k], 0);
+  return (
+    <section aria-label="Files changed">
+      <h3>
+        {files.length} {files.length === 1 ? "file" : "files"} changed{" "}
+        <small>
+          <span className="gh-plus">+{sum("additions")}</span> <span className="gh-minus">−{sum("deletions")}</span>
+        </small>
+      </h3>
+      {files.map((f) => (
+        <details key={f.filename} className="gh-diff" open>
+          <summary>
+            {f.filename} <small>{f.status}</small>
+          </summary>
+          {f.patch ? <Patch text={f.patch} /> : <p>Binary file, or no change to its text.</p>}
+        </details>
+      ))}
+    </section>
+  );
+}
+
 function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError: (m: string) => void }) {
   const state = useSimState(sim, tick);
-  const [kind, setKind] = useState<"issues" | "pulls">("issues");
+  const [kind, setKind] = useState<"code" | "issues" | "pulls">("issues");
   const [stateFilter, setStateFilter] = useState<"open" | "closed">("open");
   const [open, setOpen] = useState<string>();
   const [repoId, setRepoId] = useState<string>();
@@ -496,7 +646,8 @@ function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError
   const shown = all.filter((i) => i.state === stateFilter).sort((a, b) => b.number - a.number);
   const labels = state.labels ?? {};
   const selected = all.find((i) => i.id === open);
-  const switchKind = (k: "issues" | "pulls") => {
+  const branches = rows(state.branches).filter((b) => b.repo === repo.id).map((b) => b.name);
+  const switchKind = (k: "code" | "issues" | "pulls") => {
     setKind(k);
     setOpen(undefined);
   };
@@ -518,7 +669,10 @@ function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError
           ))}
         </select>
         <span className="gh-vis">{repo.private ? "Private" : "Public"}</span>
-        <nav className="gh-tabs">
+        <nav className="gh-tabs" aria-label="Repository">
+          <button className={kind === "code" ? "on" : ""} onClick={() => switchKind("code")}>
+            Code
+          </button>
           <button className={kind === "issues" ? "on" : ""} onClick={() => switchKind("issues")}>
             Issues
           </button>
@@ -527,8 +681,10 @@ function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError
           </button>
         </nav>
       </header>
-      {selected ? (
-        <GitHubThread sim={sim} state={state} item={selected} onBack={() => setOpen(undefined)} onError={onError} />
+      {kind === "code" ? (
+        <GitHubCode key={repo.id} sim={sim} repo={repo} branches={branches} login={repo.owner} tick={tick} />
+      ) : selected ? (
+        <GitHubThread key={selected.id} sim={sim} tick={tick} state={state} item={selected} onBack={() => setOpen(undefined)} onError={onError} />
       ) : (
         <div className="gh-list">
           <div className="gh-filter">
@@ -541,16 +697,19 @@ function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError
           {shown.length ? (
             shown.map((i) => (
               <button key={i.id} className="gh-row" onClick={() => setOpen(i.id)}>
-                <span className={`gh-icon ${i.merged_at ? "merged" : i.state}`} aria-label={i.merged_at ? "merged" : i.state}>
-                  {i.is_pr ? "⇄" : "●"}
+                <span className={`gh-icon ${i.merged_at ? "merged" : i.state}`}>
+                  <Icon name={i.is_pr ? "pull" : "issue"} label={i.merged_at ? "Merged" : i.state === "open" ? "Open" : "Closed"} />
                 </span>
                 <span className="gh-title">
                   {i.title}
-                  {i.labels.map((n: string) => (
-                    <span key={n} className="gh-label" style={{ background: `#${labels[`${repo.id}:${n}`]?.color ?? "ededed"}` }}>
-                      {n}
-                    </span>
-                  ))}
+                  {i.labels.map((n: string) => {
+                    const color = labels[`${repo.id}:${n}`]?.color ?? "ededed";
+                    return (
+                      <span key={n} className="gh-label" style={{ background: `#${color}`, color: inkOn(color) }}>
+                        {n}
+                      </span>
+                    );
+                  })}
                   <small>
                     #{i.number} opened by {i.user}
                     {i.draft ? ", draft" : ""}
@@ -569,20 +728,21 @@ function GitHubRepo({ sim, tick, onError }: { sim: string; tick: number; onError
   );
 }
 
-function GitHubThread({ sim, state, item, onBack, onError }: { sim: string; state: Record<string, Record<string, Json>>; item: Json; onBack: () => void; onError: (m: string) => void }) {
+function GitHubThread({ sim, tick, state, item, onBack, onError }: { sim: string; tick: number; state: Record<string, Record<string, Json>>; item: Json; onBack: () => void; onError: (m: string) => void }) {
   const comments = rows(state.comments).filter((c) => c.issue === item.id).sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
   const people = rows(state.users).filter((u) => u.type === "User");
   const [as, setAs] = useState(people[0]?.login ?? "");
   const [text, setText] = useState("");
   const post = async () => {
     try {
-      const r = await act(sim, { path: `/repos/${item.repo}/issues/${item.number}/comments`, headers: { authorization: `Bearer ghp_dashboard_as_${as}` }, body: { body: text } });
+      const r = await act(sim, { path: `/repos/${item.repo}/issues/${item.number}/comments`, headers: asUser(as), body: { body: text } });
       if (r?.message && !r.id) throw new Error(r.message);
       setText("");
     } catch (e) {
       onError((e as Error).message);
     }
   };
+  const merge = () => act(sim, { method: "PUT", path: `/repos/${item.repo}/pulls/${item.number}/merge`, headers: asUser(as) }).catch((e: Error) => onError(`${as} could not merge this. GitHub's answer: ${e.message}`));
   const box = (key: string, who: string, at: string, body: string) => (
     <article key={key} className="gh-comment">
       <header>
@@ -594,21 +754,22 @@ function GitHubThread({ sim, state, item, onBack, onError }: { sim: string; stat
   return (
     <div className="gh-thread">
       <button className="gh-back" onClick={onBack}>
-        ← All {item.is_pr ? "pull requests" : "issues"}
+        <Icon name="back" /> All {item.is_pr ? "pull requests" : "issues"}
       </button>
-      <h3>
+      <h2>
         {item.title} <span className="gh-num">#{item.number}</span>
-      </h3>
+      </h2>
       <p>
         <span className={`gh-state ${item.merged_at ? "merged" : item.state}`}>{item.merged_at ? "Merged" : item.state === "open" ? "Open" : "Closed"}</span> {item.user} opened this {item.is_pr ? `to merge ${item.head} into ${item.base}` : "issue"}
       </p>
       {box("body", item.user, item.created_at, item.body)}
       {comments.map((c) => box(c.id, c.user, c.created_at, c.body))}
+      {item.is_pr && <GitHubFiles sim={sim} item={item} login={as} tick={tick} />}
       <div className="gh-reply">
         <textarea aria-label="Leave a comment" placeholder="Leave a comment" rows={3} value={text} onChange={(e) => setText(e.target.value)} />
         <div>
           <label>
-            Comment as{" "}
+            Act as{" "}
             <select value={as} onChange={(e) => setAs(e.target.value)}>
               {people.map((p) => (
                 <option key={p.login} value={p.login}>
@@ -617,9 +778,16 @@ function GitHubThread({ sim, state, item, onBack, onError }: { sim: string; stat
               ))}
             </select>
           </label>
-          <button className="gh-primary" disabled={!text.trim()} onClick={post}>
-            Comment
-          </button>
+          <span className="gh-actions">
+            {item.is_pr && item.state === "open" && !item.draft && (
+              <button className="gh-primary" onClick={merge}>
+                Merge pull request
+              </button>
+            )}
+            <button className="gh-primary" disabled={!text.trim()} onClick={post}>
+              Comment
+            </button>
+          </span>
         </div>
       </div>
     </div>

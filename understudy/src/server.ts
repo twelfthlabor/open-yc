@@ -102,7 +102,9 @@ export async function control(sim: Sim, sims: Map<string, Sim>, method: string, 
         // through the simulator like any API call, so it is logged and faults apply.
         if (typeof body?.path !== "string" || !body.path.startsWith("/") || body.path.startsWith("/_understudy")) return err(400, "act needs a vendor API path");
         const headers = Object.fromEntries(Object.entries(body.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
-        return sim.request({ method: String(body.method ?? "POST").toUpperCase(), path: body.path, query: new URLSearchParams(body.query ?? {}), headers: { "x-understudy-actor": "dashboard", ...headers }, body: body.body ?? {} });
+        const req = { method: String(body.method ?? "POST").toUpperCase(), path: body.path, query: new URLSearchParams(body.query ?? {}), headers: { "x-understudy-actor": "dashboard", ...headers }, body: body.body ?? {} };
+        // Reading, to draw the view, isn't logged and doesn't use up a fault's call count.
+        return req.method === "GET" ? await sim.vendor.handle(req, sim) : await sim.request(req);
       }
       case "GET /state": {
         const table = query.get("table");

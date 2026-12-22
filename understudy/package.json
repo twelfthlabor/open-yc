@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
-  "description": "Local, stateful stand-ins for Stripe, Slack and GitHub, for testing agents and integrations.",
+  "description": "Local, stateful stand-ins for Stripe, Slack, GitHub and 20 more APIs, for testing agents and integrations.",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/twelfthlabor/open-yc.git",

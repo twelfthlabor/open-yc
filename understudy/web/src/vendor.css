@@ -94,7 +94,7 @@
   padding: 12px 18px;
   border-bottom: 1px solid var(--sl-line);
 }
-.sl-header h3 {
+.sl-header h2 {
   margin: 0;
   font-size: 17px;
 }
@@ -263,10 +263,11 @@
 
 .stripeish {
   --st-ink: #1a1f36;
-  --st-muted: #697386;
+  --st-muted: #5f6b7e;
   --st-line: #e3e8ee;
   --st-accent: #635bff;
   --st-accent-soft: #eef0ff;
+  --st-accent-ink: #4b43d6;
   --st-bg: #ffffff;
   --st-side: #f7fafc;
   --st-hover: #f6f8fa;
@@ -314,7 +315,7 @@
   color: var(--st-ink);
 }
 .st-nav.on {
-  color: var(--st-accent);
+  color: var(--st-accent-ink);
   background: var(--st-accent-soft);
 }
 .st-nav:focus-visible,
@@ -328,11 +329,11 @@
   padding: 18px 22px;
   min-width: 0;
 }
-.st-main h3 {
+.st-main h2 {
   margin: 0 0 12px;
   font-size: 22px;
 }
-.st-main h4 {
+.st-main h3 {
   margin: 22px 0 8px;
   font-size: 15px;
 }
@@ -431,12 +432,12 @@
   gap: 8px;
 }
 .st-drawer h3 {
-  margin: 2px 0 0;
-  font-size: 20px;
+  margin: 0 0 6px;
+  font-size: 15px;
 }
-.st-kicker {
-  color: var(--st-muted);
-  font-size: 12px;
+.st-drawer h2 {
+  margin: 0;
+  font-size: 20px;
 }
 .st-close {
   all: unset;
@@ -518,6 +519,11 @@
   --gh-link: #0969da;
   --gh-open: #1a7f37;
   --gh-done: #8250df;
+  --gh-plus: #1a7f37;
+  --gh-minus: #d1242f;
+  --gh-add: #dafbe1;
+  --gh-del: #ffebe9;
+  --gh-hunk: #ddf4ff;
   border: 1px solid var(--gh-line);
   border-radius: 6px;
   background: #fff;
@@ -594,8 +600,20 @@
   background: var(--gh-subtle);
 }
 .gh-icon {
-  font-size: 14px;
   line-height: 22px;
+}
+.v-icon {
+  width: 16px;
+  height: 16px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.st-table a {
+  color: var(--st-accent-ink);
 }
 .gh-icon.open {
   color: var(--gh-open);
@@ -622,7 +640,6 @@
   border-radius: 12px;
   font-size: 12px;
   font-weight: 500;
-  color: #1f2328;
   vertical-align: 1px;
 }
 .gh-empty {
@@ -638,7 +655,7 @@
   color: var(--gh-link);
   font-size: 14px;
 }
-.gh-thread h3 {
+.gh-thread h2 {
   font-size: 24px;
   font-weight: 400;
   margin: 10px 0 6px;
@@ -715,6 +732,102 @@
   cursor: default;
 }
 
+.gh-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.gh-thread h3 {
+  font-size: 15px;
+  margin: 18px 0 8px;
+}
+.gh-plus {
+  color: var(--gh-plus);
+}
+.gh-minus {
+  color: var(--gh-minus);
+}
+.gh-diff {
+  border: 1px solid var(--gh-line);
+  border-radius: 6px;
+  margin: 0 0 12px;
+  overflow: hidden;
+}
+.gh-diff summary {
+  cursor: pointer;
+  padding: 6px 12px;
+  background: var(--gh-subtle);
+  font: 13px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+}
+.gh-diff p {
+  margin: 0;
+  padding: 10px 12px;
+}
+.gh-diff small {
+  color: var(--gh-muted);
+}
+.gh-patch,
+.gh-file pre {
+  background: transparent;
+  border-radius: 0;
+  max-height: 480px;
+  padding: 0;
+  font-size: 12.5px;
+}
+.gh-patch span {
+  display: block;
+  min-width: max-content;
+  padding: 0 12px;
+}
+.gh-patch .hunk {
+  background: var(--gh-hunk);
+  color: var(--gh-muted);
+}
+.gh-patch .add {
+  background: var(--gh-add);
+}
+.gh-patch .del {
+  background: var(--gh-del);
+}
+.gh-code {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+}
+.gh-files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px;
+  border-right: 1px solid var(--gh-line);
+}
+.gh-files select {
+  margin-bottom: 8px;
+}
+.gh-files button {
+  all: unset;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font: 13px/1.5 var(--mono);
+  overflow-wrap: anywhere;
+}
+.gh-files button:hover,
+.gh-files button.on {
+  background: var(--gh-on);
+}
+.gh-files button:focus-visible {
+  outline: 2px solid var(--gh-link);
+}
+.gh-file {
+  min-width: 0;
+  padding: 12px 16px;
+}
+.gh-file h2 {
+  margin: 0 0 8px;
+  font: 600 14px/1.5 var(--mono);
+}
+
 /* ---------- dark mode, matching each product's dark theme ---------- */
 
 @media (prefers-color-scheme: dark) {
@@ -736,6 +849,7 @@
     --st-side: #111725;
     --st-hover: #1b2335;
     --st-accent-soft: #24234a;
+    --st-accent-ink: #b0acff;
   }
   :root:not([data-theme="light"]) .githubish {
     --gh-ink: #f0f6fc;
@@ -744,6 +858,11 @@
     --gh-subtle: #151b23;
     --gh-on: #212830;
     --gh-link: #4493f8;
+    --gh-plus: #3fb950;
+    --gh-minus: #f85149;
+    --gh-add: #12261e;
+    --gh-del: #301b1e;
+    --gh-hunk: #121d2f;
     background: #0d1117;
   }
 }
@@ -754,8 +873,13 @@
   .slackish,
   .slackish:has(.sl-thread),
   .st-frame,
-  .st-frame:has(.st-drawer) {
+  .st-frame:has(.st-drawer),
+  .gh-code {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .gh-files {
+    border-right: 0;
+    border-bottom: 1px solid var(--gh-line);
   }
   .sl-side,
   .st-side {

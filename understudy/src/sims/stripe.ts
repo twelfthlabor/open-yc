@@ -2,6 +2,7 @@
 // API reference. Point the official SDK at it with { host: "127.0.0.1", port, protocol: "http" }.
 import { decodeForm } from "../core/form.ts";
 import { dispatch, hmacHex, type Json, type Req, type Res, type Route, type Sim, type Vendor } from "../core/sim.ts";
+import { checkoutPage, closedPage } from "./stripe-checkout.ts";
 
 const API_VERSION = "2026-11-18.endive";
 /** Signing secret for URLs given with `understudy run --forward stripe=URL`. */
@@ -1149,7 +1150,221 @@ const routes: Route<C>[] = [
     },
   ],
   ["GET", "/v1/balance", (c) => ok(balance(c.sim))],
+
+  // Checkout
+  ["POST", "/v1/checkout/sessions", createSession],
+  [
+    "GET",
+    "/v1/checkout/sessions",
+    (c) => {
+      const q = decodeForm(c.req.query);
+      const email = q.customer_details?.email;
+      return list(c, "checkout_sessions", "/v1/checkout/sessions", (r) => ["customer", "payment_intent", "subscription", "status"].every((k) => !q[k] || r[k] === q[k]) && (!email || r.customer_details?.email === email));
+    },
+  ],
+  [
+    "GET",
+    "/v1/checkout/sessions/:id",
+    (c, p) => {
+      const cs = c.sim.get("checkout_sessions", p.id);
+      return cs ? sessionOut(c, cs) : noSuch("checkout.session", p.id);
+    },
+  ],
+  [
+    "GET",
+    "/v1/checkout/sessions/:id/line_items",
+    (c, p) => {
+      const cs = c.sim.get("checkout_sessions", p.id);
+      return cs ? ok(expand(c, lineItems(c, cs))) : noSuch("checkout.session", p.id);
+    },
+  ],
+  [
+    "POST",
+    "/v1/checkout/sessions/:id/expire",
+    (c, p) => {
+      const cs = c.sim.get("checkout_sessions", p.id);
+      if (!cs) return noSuch("checkout.session", p.id);
+      if (cs.status !== "open") return invalid(`Only Checkout Sessions with a status in ["open"] can be expired. This Checkout Session has a status of ${cs.status}.`);
+      expireSession(c.sim, cs);
+      return sessionOut(c, cs);
+    },
+  ],
 ];
+
+// ---------- checkout ----------
+
+const SESSION_FIELDS = ["mode", "line_items", "success_url", "cancel_url", "customer", "customer_email", "customer_creation", "client_reference_id", "expires_at", "payment_intent_data", "subscription_data", "allow_promotion_codes", "billing_address_collection", "locale", "payment_method_types", "payment_method_collection", "phone_number_collection", "submit_type", "ui_mode"];
+const unmodelled = (what: string, param: string) => invalid(`understudy doesn't simulate ${what} yet.`, { param });
+
+function createSession(c: C): Res {
+  const b = c.b;
+  if (b.discounts) return unmodelled("discounts on Checkout Sessions", "discounts");
+  const bad = unknownParam(b, SESSION_FIELDS);
+  if (bad) return bad;
+  if (!b.mode) return missing("mode");
+  if (!["payment", "setup", "subscription"].includes(b.mode)) return invalid("Invalid mode: must be one of payment, setup, or subscription", { param: "mode" });
+  if (b.mode === "setup") return unmodelled("Checkout Sessions in setup mode", "mode");
+  if (b.ui_mode && b.ui_mode !== "hosted_page") return unmodelled(`ui_mode ${b.ui_mode}`, "ui_mode");
+  if (!Array.isArray(b.line_items) || !b.line_items.length) return missing("line_items");
+  if (!b.success_url) return missing("success_url");
+  for (const k of ["success_url", "cancel_url"]) if (b[k] && !/^https?:\/\/./i.test(b[k])) return invalid("Not a valid URL", { code: "url_invalid", param: k });
+  if (b.customer && b.customer_email) return invalid("You may only specify one of these parameters: customer, customer_email.");
+  const cus = b.customer && c.sim.get("customers", b.customer);
+  if (b.customer && !cus) return noSuch("customer", b.customer, "customer");
+  if (b.customer_creation && b.mode !== "payment") return invalid("`customer_creation` can only be used in `payment` mode.", { param: "customer_creation" });
+  const now = c.sim.nowSec();
+  const expires = int(b.expires_at) ?? now + 86400;
+  if (!(expires >= now + 1800 && expires <= now + 86400)) return invalid("The `expires_at` timestamp must be between 30 minutes and 24 hours from Checkout Session creation.", { param: "expires_at" });
+
+  const items: Json[] = [];
+  for (const [i, it] of b.line_items.entries()) {
+    const at = `line_items[${i}]`;
+    const quantity = int(it.quantity);
+    if (quantity === undefined) return missing(`${at}[quantity]`);
+    if (Number.isNaN(quantity) || quantity < 1) return invalid(`Invalid integer: ${it.quantity}`, { param: `${at}[quantity]` });
+    const price = it.price ? c.sim.get("prices", it.price) : it.price_data ? createPrice(c, it.price_data) : undefined;
+    if (isRes(price)) return price;
+    if (!price) return it.price ? noSuch("price", it.price, `${at}[price]`) : missing(`${at}[price]`);
+    if (b.mode === "payment" && price.recurring) return invalid("You specified `payment` mode but passed a recurring price. Either switch to `subscription` mode or use only one-time prices.");
+    const amount = price.unit_amount * quantity;
+    items.push({ id: c.sim.id("li", 24), object: "item", amount_discount: 0, amount_subtotal: amount, amount_tax: 0, amount_total: amount, currency: price.currency, description: c.sim.get("products", price.product)?.name ?? null, price: structuredClone(public_(price)), quantity });
+  }
+  if (b.mode === "subscription" && !items.some((i) => i.price.recurring)) return invalid("You must provide at least one recurring price in `subscription` mode when using prices.");
+  if (b.mode === "subscription" && items.some((i) => !i.price.recurring)) return unmodelled("one-time prices in subscription mode", "line_items");
+  if (new Set(items.map((i) => i.currency)).size > 1) return invalid("All prices in a Checkout Session must have the same currency.", { param: "line_items" });
+  const total = items.reduce((n, i) => n + i.amount_total, 0);
+  if (b.mode === "payment" && total < 50 && items[0].currency === "usd") return invalid("The Checkout Session's total amount must convert to at least 50 cents.", { code: "amount_too_small" });
+
+  const id = c.sim.id("cs_test", 58);
+  const cs = c.sim.put("checkout_sessions", {
+    id,
+    object: "checkout.session",
+    after_expiration: null,
+    allow_promotion_codes: b.allow_promotion_codes === undefined ? null : bool(b.allow_promotion_codes),
+    amount_subtotal: total,
+    amount_total: total,
+    automatic_tax: { enabled: false, liability: null, status: null },
+    billing_address_collection: b.billing_address_collection ?? null,
+    cancel_url: b.cancel_url ?? null,
+    client_reference_id: b.client_reference_id ?? null,
+    collected_information: null,
+    consent: null,
+    consent_collection: null,
+    created: now,
+    currency: items[0].currency,
+    custom_fields: [],
+    custom_text: { shipping_address: null, submit: null },
+    customer: cus?.id ?? null,
+    customer_creation: b.mode === "payment" ? (b.customer_creation ?? "if_required") : null,
+    customer_details: null,
+    customer_email: b.customer_email ?? null,
+    expires_at: expires,
+    invoice: null,
+    invoice_creation: b.mode === "payment" ? { enabled: false, invoice_data: { account_tax_ids: null, custom_fields: null, description: null, footer: null, issuer: null, metadata: {}, rendering_options: null } } : null,
+    livemode: false,
+    locale: b.locale ?? null,
+    metadata: meta(b.metadata),
+    mode: b.mode,
+    payment_intent: null,
+    payment_link: null,
+    payment_method_collection: b.payment_method_collection ?? "always",
+    payment_method_options: {},
+    payment_method_types: b.payment_method_types ?? ["card"],
+    payment_status: "unpaid",
+    phone_number_collection: { enabled: bool(b.phone_number_collection?.enabled) },
+    recovered_from: null,
+    return_url: null,
+    setup_intent: null,
+    shipping_address_collection: null,
+    shipping_cost: null,
+    shipping_options: [],
+    status: "open",
+    submit_type: b.submit_type ?? null,
+    subscription: null,
+    success_url: b.success_url,
+    total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
+    ui_mode: "hosted_page",
+    url: `${c.sim.baseUrl}/c/pay/${id}`,
+    _line_items: items,
+    _payment_intent_data: b.payment_intent_data ?? {},
+    _subscription_data: b.subscription_data ?? {},
+    _payment_intent: null,
+    _customer: cus?.id ?? null,
+  });
+  return sessionOut(c, cs);
+}
+
+function lineItems(c: C, cs: Json) {
+  const q = decodeForm(c.req.query);
+  const limit = Math.min(int(q.limit) || 10, 100);
+  const from = q.starting_after ? cs._line_items.findIndex((i: Json) => i.id === q.starting_after) + 1 : 0;
+  return { object: "list", data: structuredClone(cs._line_items.slice(from, from + limit)), has_more: cs._line_items.length > from + limit, url: `/v1/checkout/sessions/${cs.id}/line_items` };
+}
+
+/** The session, with its line items only when the caller expands them. */
+function sessionOut(c: C, cs: Json): Res {
+  const asked = [{ ...decodeForm(c.req.query), ...c.b }.expand ?? []].flat();
+  const items = asked.some((x: string) => x.split(".")[0] === "line_items");
+  return ok(expand(c, { ...structuredClone(public_(cs)), ...(items ? { line_items: lineItems(c, cs) } : {}) }));
+}
+
+function expireSession(sim: Sim, cs: Json) {
+  Object.assign(cs, { status: "expired", url: null });
+  event(sim, "checkout.session.expired", cs);
+}
+
+const CARD_CHOICES = Object.entries(CARDS).map(([id, k]) => {
+  const brand = `${k.brand[0].toUpperCase()}${k.brand.slice(1)}${id.includes("debit") ? " debit" : ""}`;
+  return { id, label: `${brand} ending ${k.last4}${k.decline ? ` (declines: ${k.decline.replaceAll("_", " ")})` : ""}` };
+});
+
+/** The page behind a session's `url`. Submitting it does what a paying customer would do. */
+async function hostedPage(c: C): Promise<Res> {
+  const cs = c.sim.get("checkout_sessions", c.req.path.split("/")[3] ?? "");
+  // The page has no scripts and escapes what the caller sent; the policy backs that up.
+  const html = (status: number, body: string): Res => ({ status, body, headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'", "cache-control": "no-store" } });
+  if (!cs) return html(404, "<!doctype html><title>Checkout</title><p>There is no such checkout.");
+  const submitted = c.req.method === "POST";
+  if (cs.status !== "open") return html(submitted ? 410 : 200, closedPage(cs.status === "expired"));
+  const known = cs._customer && c.sim.get("customers", cs._customer);
+  const form = submitted ? c.b : { email: cs.customer_email ?? known?.email, name: known?.name };
+  const show = (status: number, error?: string) => html(status, checkoutPage(cs, CARD_CHOICES, form, error));
+  if (!submitted) return show(200);
+  if (!form.email) return show(400, "Enter your email.");
+  const card = CARDS[form.card];
+  if (!card) return show(400, "Choose a card.");
+
+  const call = async (path: string, body: Json) => ((await dispatch(routes, "POST", path, { ...c, b: body })) as Res).body;
+  if (!cs._customer && (cs.mode === "subscription" || cs.customer_creation === "always")) cs._customer = (await call("/v1/customers", { email: form.email, name: form.name })).id;
+  const pm = paymentMethod(c.sim, form.card)!;
+  Object.assign(pm.billing_details, { email: form.email, name: form.name ?? null });
+
+  if (cs.mode === "payment") {
+    const f = cs._payment_intent_data;
+    let pi: Json = cs._payment_intent && c.sim.get("payment_intents", cs._payment_intent);
+    if (!pi) {
+      pi = newPaymentIntent(c.sim, { amount: cs.amount_total, currency: cs.currency, customer: cs._customer, description: f.description, metadata: meta(f.metadata), capture_method: f.capture_method });
+      cs._payment_intent = pi.id;
+      event(c.sim, "payment_intent.created", pi);
+    }
+    Object.assign(pi, { payment_method: pm.id, status: "requires_confirmation" });
+    const declined = confirm(c.sim, pi);
+    if (declined) return show(402, declined.body.error.message);
+    if (cs._customer && f.setup_future_usage) pm.customer = cs._customer;
+    Object.assign(cs, { payment_intent: pi.id, payment_status: pi.status === "succeeded" ? "paid" : "unpaid" });
+  } else {
+    // Checkout keeps a declined customer on the page, so no subscription is started for them.
+    const f = cs._subscription_data;
+    if (card.decline && !f.trial_period_days) return show(402, card.message);
+    pm.customer = cs._customer;
+    const sub = await call("/v1/subscriptions", { customer: cs._customer, default_payment_method: pm.id, items: cs._line_items.map((i: Json) => ({ price: i.price.id, quantity: i.quantity })), trial_period_days: f.trial_period_days, description: f.description, metadata: f.metadata });
+    if (sub.error) return show(400, sub.error.message);
+    Object.assign(cs, { subscription: sub.id, invoice: sub.latest_invoice, payment_status: "paid" });
+  }
+  Object.assign(cs, { status: "complete", url: null, customer: cs._customer, customer_details: { address: null, email: form.email, name: form.name ?? null, phone: null, tax_exempt: "none", tax_ids: [] } });
+  event(c.sim, "checkout.session.completed", cs);
+  return { status: 303, body: "", headers: { location: cs.success_url.replaceAll("{CHECKOUT_SESSION_ID}", cs.id) } };
+}
 
 function createPrice(c: C, b: Json): Json | Res {
   const currency = currencyOf(b.currency);
@@ -1233,6 +1448,8 @@ export const stripe: Vendor = {
     return type.includes("json") ? JSON.parse(raw) : decodeForm(raw);
   },
   async handle(req, sim) {
+    // The payment page is for the customer, who has no API key.
+    if (req.path.startsWith("/c/pay/")) return hostedPage({ req, sim, b: req.body ?? {} });
     const denied = auth(req);
     if (denied) return denied;
     const c: C = { req, sim, b: req.method === "GET" || req.method === "DELETE" ? {} : (req.body ?? {}) };
@@ -1262,7 +1479,7 @@ export const stripe: Vendor = {
   scenarios: {
     empty: { description: "No customers, products or payments.", load() {} },
     roastery: {
-      description: "A small coffee subscription shop: 3 customers with cards, 2 plans, a kettle, 2 active subscriptions, a partly refunded payment and a declined one.",
+      description: "A small coffee subscription shop: 3 customers with cards, 2 plans, a kettle, 2 active subscriptions, an open checkout, a partly refunded payment and a declined one.",
       async load(sim) {
         const call = async (method: string, path: string, body: Json = {}) => {
           const res = await stripe.handle({ method, path, query: new URLSearchParams(), headers: { authorization: "Bearer sk_test_scenario" }, body }, sim);
@@ -1288,15 +1505,24 @@ export const stripe: Vendor = {
         const paid = await call("POST", "/v1/payment_intents", { amount: "6500", currency: "usd", customer: made[0].cus.id, payment_method: made[0].pm.id, confirm: "true", description: kettle.name });
         await call("POST", "/v1/refunds", { payment_intent: paid.id, amount: "1500", reason: "requested_by_customer" });
         await call("POST", "/v1/payment_intents", { amount: "6500", currency: "usd", customer: made[2].cus.id, payment_method: made[2].pm.id, confirm: "true", description: kettle.name });
+        await call("POST", "/v1/checkout/sessions", { mode: "payment", customer: made[1].cus.id, success_url: "https://example.com/thanks?session_id={CHECKOUT_SESSION_ID}", cancel_url: "https://example.com/cart", line_items: [{ price: kettle.default_price, quantity: "1" }] });
       },
     },
   },
   async onAdvance(sim, _from, to) {
-    // Renew every subscription whose period ended, in time order, at its period end.
+    // Renew every subscription whose period ended and expire unpaid checkouts, in time order.
     for (let guard = 0; guard < 10_000; guard++) {
       const due = Object.values(sim.table("subscriptions"))
         .filter((s) => ["active", "trialing", "past_due"].includes(s.status) && s.items.data[0].current_period_end * 1000 <= to)
         .sort((a, b) => a.items.data[0].current_period_end - b.items.data[0].current_period_end)[0];
+      const late = Object.values(sim.table("checkout_sessions"))
+        .filter((s) => s.status === "open" && s.expires_at * 1000 <= to)
+        .sort((a, b) => a.expires_at - b.expires_at)[0];
+      if (late && !(due?.items.data[0].current_period_end < late.expires_at)) {
+        sim.clock = late.expires_at * 1000;
+        expireSession(sim, late);
+        continue;
+      }
       if (!due) break;
       const end = due.items.data[0].current_period_end;
       sim.clock = end * 1000;
