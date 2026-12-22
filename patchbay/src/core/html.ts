@@ -21,7 +21,7 @@ function nameOf(table: Element, position: number): string {
   return `table ${position}`;
 }
 
-function unique(labels: string[]): string[] {
+export function unique(labels: string[]): string[] {
   const seen = new Map<string, number>();
   return labels.map((label, i) => {
     const base = label || `column ${i + 1}`;
@@ -89,3 +89,4 @@ export function metaContent(doc: Document, name: string): string | null {
 }
 
 export const asksForPassword = (html: string) => /<input[^>]+type\s*=\s*["']?password/i.test(html);
+export const asksForCode = (html: string) => /<input[^>]+autocomplete\s*=\s*["']?one-time-code/i.test(html);

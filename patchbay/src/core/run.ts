@@ -1,14 +1,18 @@
 // Runs a tool: the recorded requests, in order, with this run's values. Nothing here guesses. When the
 // site answers differently from the recording, the run says what changed and returns no data.
 import { siteOf } from "./har.ts";
-import { asksForPassword, hiddenField, metaContent, pageData, parsePage, readTables } from "./html.ts";
-import { compare, compareTables } from "./shape.ts";
+import { readCsv } from "./csv.ts";
+import { asksForCode, asksForPassword, hiddenField, metaContent, pageData, parsePage, readTables } from "./html.ts";
+import { compare, compareColumns, compareTables } from "./shape.ts";
 import { fillStep, safeDecode, type Values } from "./template.ts";
+import { totp } from "./totp.ts";
 import { PatchbayError, type FailureKind, type Input, type Json, type Result, type Scalar, type Step, type Take, type Tool } from "./types.ts";
 
 const TIMEOUT_MS = 30_000;
 const MAX_BYTES = 20 * 1024 * 1024;
 const MAX_REDIRECTS = 10;
+/** The secret is the setup key. What is sent is the code it makes at that moment. */
+const CODE = "{{secret.totp}}";
 const USER_AGENT = "patchbay/0.1 (+https://github.com/twelfthlabor/open-yc)";
 
 class Failure extends Error {
@@ -146,6 +150,7 @@ async function send(step: Step, values: Values, jar: Jar, site: string, fetchImp
 /** A page that asks for a password where data was expected means the session ended. */
 function changed(page: Page, changes: string[]): Failure {
   if (asksForPassword(page.text)) return new Failure("signed_out", "The site showed its sign-in page instead of the data.");
+  if (asksForCode(page.text)) return new Failure("signed_out", "The site asked for a two-factor code, and the recording does not show one. Record the sign-in again, or use a cookie.");
   return new Failure("changed", `The site's answer no longer matches the recording: ${changes.join("; ")}.`, changes);
 }
 
@@ -163,7 +168,14 @@ function answer(tool: Tool, page: Page): Json {
     if (changes.length) throw changed(page, changes);
     return pageData(page.html, want.tables);
   }
-  if (asksForPassword(page.text)) throw changed(page, []);
+  if (want.type === "csv") {
+    if (/^\s*</.test(page.text)) throw changed(page, ["the answer was a file and is now a page"]);
+    const { labels, rows } = readCsv(page.text);
+    const changes = compareColumns(want.labels, labels);
+    if (changes.length) throw changed(page, changes);
+    return { rows };
+  }
+  if (asksForPassword(page.text) || asksForCode(page.text)) throw changed(page, []);
   return pageData(page.html, null);
 }
 
@@ -181,8 +193,11 @@ export async function runTool(tool: Tool, inputs: Record<string, unknown>, secre
     for (const step of tool.steps) {
       const host = new URL(step.origin).hostname;
       for (const [name, value] of jar.for(host)) values.set(`cookie.${name}`, safeDecode(value));
+      const coded = JSON.stringify(step.body ?? "").includes(CODE);
+      if (coded) values.set("secret.totp", await totp(secrets.totp ?? "").catch((error: Error) => { throw new Failure("secret", `${error.message} Check ${envName(tool, "totp")}.`); }));
       page = await send(step, values, jar, siteOf(host), options.fetchImpl ?? fetch);
       if (step.login && asksForPassword(page.text)) throw new Failure("signed_out", "The site did not accept the sign-in. Check the user name and password.");
+      if (coded && asksForCode(page.text)) throw new Failure("signed_out", "The site did not accept the two-factor code. Check the setup key and this computer's clock. Many sites take a code only once, so wait 30 seconds between runs.");
       for (const take of step.takes) {
         const value = readTake(take.from, page);
         if (value === null) throw changed(page, [`"${take.name}" is no longer in the answer to ${step.method} ${step.path}`]);
@@ -192,6 +207,8 @@ export async function runTool(tool: Tool, inputs: Record<string, unknown>, secre
     return { ok: true, data: answer(tool, page) };
   } catch (error) {
     if (error instanceof Failure) return { ok: false, kind: error.kind, message: error.message, ...(error.changes?.length && { changes: error.changes }) };
+    // The stack overflowed while reading the page.
+    if (error instanceof RangeError) return { ok: false, kind: "site", message: "The site's page is nested too deeply to read." };
     if (error instanceof PatchbayError) return { ok: false, kind: "input", message: error.message };
     throw error;
   }

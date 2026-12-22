@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { build } from "../src/core/build.ts";
 import { readHar, siteOf } from "../src/core/har.ts";
+import { readCsv } from "../src/core/csv.ts";
 import { parsePage, readTables, readText } from "../src/core/html.ts";
 import { fixture, buildFrom, har } from "./helpers.ts";
 
@@ -95,8 +96,27 @@ describe("building a tool", () => {
     expect(tool.secrets.map((s) => s.name)).toEqual(["username"]);
     expect(JSON.stringify(tool)).not.toContain("hunter2");
   });
+  it("takes six digits for a two-factor code only right after the password", () => {
+    const login = { url: "https://a.com/login", form: "user=me&password=hunter2hunter2", text: "<p>in" };
+    const { tool } = make(har(login, { url: "https://a.com/check", body: { code: "123456" }, json: { ok: true } }, { url: "https://a.com/x", json: { ok: true } }));
+    expect(tool.steps[1].body).toEqual({ json: { code: "{{secret.totp}}" } });
+    expect(JSON.stringify(tool)).not.toContain("123456");
+    // After other work, "code" is the site's own business.
+    const lookup = make(har(login, { url: "https://a.com/save", body: { a: 1 }, json: { ok: true } }, { url: "https://a.com/item", body: { code: "123456" }, json: { ok: true } }));
+    expect(lookup.tool.steps.at(-1)!.body).toEqual({ json: { code: "123456" } });
+    expect(lookup.tool.secrets.map((s) => s.name)).toEqual(["user", "password"]);
+  });
   it("refuses to save when a password also appears somewhere it would keep", () => {
     expect(() => make(har({ url: "https://a.com/login", form: "user=me&password=open", text: "<p>in" }, { url: "https://a.com/x?state=open", json: { ok: true } }))).toThrow(/password or cookie/);
+  });
+});
+
+describe("reading comma-separated values", () => {
+  it("handles quotes, line breaks inside them, other separators and short rows", () => {
+    expect(readCsv('\uFEFFName,Note\r\n"Crane, A","said ""hi""\nleft"\r\nB\r\n\r\n')).toEqual({ labels: ["Name", "Note"], rows: [{ Name: "Crane, A", Note: 'said "hi"\nleft' }, { Name: "B", Note: "" }] });
+    expect(readCsv("a;b;b\n1,5;2;3")).toEqual({ labels: ["a", "b", "b 2"], rows: [{ a: "1,5", b: "2", "b 2": "3" }] });
+    expect(readCsv("a\tb\n1\t2").rows).toEqual([{ a: "1", b: "2" }]);
+    expect(readCsv("")).toEqual({ labels: [], rows: [] });
   });
 });
 

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
-import { startPortal } from "../examples/portal.ts";
+import { PORTAL_SETUP_KEY, startPortal } from "../examples/portal.ts";
 
 const out = join(import.meta.dirname, "../e2e-out");
 mkdirSync(out, { recursive: true });
@@ -67,6 +67,31 @@ await download.saveAs(tool);
 check("the file has no password in it", !readFileSync(tool, "utf8").includes("harbor-demo"), download.suggestedFilename());
 await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/cli.ts"), "run", tool, "note=From the page", "order=88120", "--yes"], { env: { ...process.env, PATCHBAY_ADD_NOTE_USER: "buyer", PATCHBAY_ADD_NOTE_PASSWORD: "harbor-demo" } });
 check("the downloaded tool works on the live site", site.portal.orders[0].notes.join() === "From the page");
+
+// A sign-in with a two-factor code, and a downloaded file.
+const run = async (name, args, env) => {
+  const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download the tool" }).click()]);
+  const saved = join(out, file.suggestedFilename());
+  await file.saveAs(saved);
+  const { stdout } = await promisify(execFile)(process.execPath, [join(import.meta.dirname, "../src/cli.ts"), "run", saved, ...args], { env: { ...process.env, [`PATCHBAY_${name}_USER`]: "buyer", [`PATCHBAY_${name}_PASSWORD`]: "harbor-demo", ...env } });
+  return stdout;
+};
+for (const [file, name] of [["export", "EXPORT"], ["code", "CODED"]]) {
+  const path = join(out, `${file}.har`);
+  writeFileSync(path, readFileSync(join(import.meta.dirname, `../tests/fixtures/${file}.har`), "utf8").replaceAll("127.0.0.1:47611", new URL(site.base).host));
+  await open(path);
+  await page.getByRole("heading", { name: `${file}.har` }).waitFor();
+  await page.getByLabel(/^q:/).check();
+  await page.getByLabel("Name", { exact: true }).fill(name.toLowerCase());
+  if (file === "export") {
+    check("a file the browser did not record is explained", await page.getByText("Your browser saved it without").isVisible());
+    check("the export tool returns new rows", (await run(name, ["q=rope"], {})).includes("Braided rope, 20 m"));
+  } else {
+    check("the setup key is asked for, with a warning about text messages", await page.getByText("If yours come by text message").isVisible());
+    site.portal.options.twoFactor = true;
+    check("the tool signs in with a code it made", (await run(name, ["q=rope"], { PATCHBAY_CODED_TOTP: PORTAL_SETUP_KEY })).includes("88152"));
+  }
+}
 
 await page.setViewportSize({ width: 360, height: 780 });
 await page.waitForTimeout(300);

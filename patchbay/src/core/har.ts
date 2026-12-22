@@ -13,7 +13,7 @@ export interface Exchange {
   body?: Body;
   response: {
     status: number;
-    kind: "json" | "html" | "other";
+    kind: "json" | "html" | "csv" | "other";
     text: string;
     json?: Json;
     /** Names of cookies set here or on a redirect along the way. */
@@ -52,9 +52,10 @@ function decode(content: { text?: string; encoding?: string } | undefined): stri
   return new TextDecoder().decode(Uint8Array.from(atob(content.text), (c) => c.charCodeAt(0)));
 }
 
-function kindOf(mime: string, text: string): "json" | "html" | "other" {
+function kindOf(mime: string, text: string, file: string): Exchange["response"]["kind"] {
   if (/json/i.test(mime)) return "json";
   if (/html/i.test(mime)) return "html";
+  if (/\bcsv\b|comma-separated/i.test(mime) || /\.csv\b/i.test(file)) return "csv";
   return /^\s*[[{]/.test(text) && /^text\/plain/i.test(mime) ? "json" : "other";
 }
 
@@ -96,7 +97,7 @@ export function readHar(text: string): Recording {
       continue;
     }
     const body = decode(e.response.content);
-    const kind = kindOf(e.response.content?.mimeType ?? "", body);
+    const kind = kindOf(e.response.content?.mimeType ?? "", body, e.response.headers?.find((h) => h.name.toLowerCase() === "content-disposition")?.value ?? "");
     const sets = [...(e.response.cookies ?? []).map((c) => c.name), ...(e.response.headers ?? []).filter((h) => h.name.toLowerCase() === "set-cookie").flatMap((h) => h.value.split("\n").map((v) => v.split("=")[0].trim()))];
     const response: Exchange["response"] = { status: e.response.status, kind, text: body, sets: [...new Set(sets)] };
     if (kind === "json") {

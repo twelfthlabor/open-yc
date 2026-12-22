@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import sample from "../../tests/fixtures/stock.har?raw";
 import { build, fixedValues, type Built } from "../../src/core/build.ts";
 import { readHar, type Recording } from "../../src/core/har.ts";
+import { readCsv } from "../../src/core/csv.ts";
 import { pageData, parsePage } from "../../src/core/html.ts";
 import { envName } from "../../src/core/run.ts";
 import type { Json } from "../../src/core/types.ts";
@@ -89,8 +90,9 @@ export function App() {
 
   const chosen = work.rec.exchanges.find((e) => e.number === work.request)!;
   const answer = useMemo((): Json => {
-    const { json, text } = chosen.response;
+    const { json, kind, text } = chosen.response;
     if (json !== undefined) return json;
+    if (kind === "csv") return { rows: readCsv(text).rows };
     const made = plain.value?.tool.answer;
     return pageData(parsePage(text), made?.type === "tables" ? made.tables : null);
   }, [chosen, plain]);
@@ -174,7 +176,7 @@ export function App() {
 
           <section>
             <h2>What came back in the recording</h2>
-            <Answer data={answer} />
+            {chosen.response.kind === "csv" && !chosen.response.text ? <p>A file. Your browser saved it without recording what was in it. The tool will return its rows.</p> : <Answer data={answer} />}
           </section>
         </div>
 

@@ -9,6 +9,7 @@ const STATUS: Record<FailureKind, number> = { input: 400, secret: 500, signed_ou
 
 function answerSchema(tool: Tool): Json {
   if (tool.answer.type === "json") return toJsonSchema(tool.answer.shape);
+  if (tool.answer.type === "csv") return { type: "object", properties: { rows: { type: "array", items: { type: "object", additionalProperties: { type: "string" } } } } };
   if (tool.answer.type === "text") return { type: "object", properties: { title: { type: "string" }, text: { type: "array", items: { type: "string" } } } };
   const row = { type: "object", additionalProperties: { type: "string" } };
   return { type: "object", properties: { title: { type: "string" }, tables: { type: "array", items: { type: "object", properties: { name: { type: "string" }, rows: { type: "array", items: row }, details: row } } } } };

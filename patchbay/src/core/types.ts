@@ -49,7 +49,7 @@ export interface TableShape {
   labels: string[];
 }
 
-export type Answer = { type: "json"; shape: Shape } | { type: "tables"; tables: TableShape[] } | { type: "text" };
+export type Answer = { type: "json"; shape: Shape } | { type: "tables"; tables: TableShape[] } | { type: "csv"; labels: string[] } | { type: "text" };
 
 export interface Tool {
   patchbay: 1;

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { startPortal } from "../examples/portal.ts";
+import { PORTAL_SETUP_KEY, startPortal } from "../examples/portal.ts";
 import { build } from "../src/core/build.ts";
 import { readHar } from "../src/core/har.ts";
 import { envName, parseTool, runTool } from "../src/core/run.ts";
+import { totp } from "../src/core/totp.ts";
 import type { Tool } from "../src/core/types.ts";
 import { SECRETS, buildFrom, har } from "./helpers.ts";
 
@@ -44,6 +45,49 @@ describe("running against a live site", () => {
   });
 });
 
+describe("signing in with a two-factor code", () => {
+  const tool = () => buildFrom("code", site.base, { name: "coded", inputs: { query: "lamp" } }).tool;
+  beforeAll(() => void (site.portal.options.twoFactor = true));
+  afterAll(() => void (site.portal.options.twoFactor = false));
+
+  it("makes the codes the standard says", async () => {
+    // RFC 6238, appendix B, cut to six digits.
+    const key = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+    expect(await Promise.all([59, 1111111109, 1234567890, 20000000000].map((s) => totp(key, s * 1000)))).toEqual(["287082", "081804", "005924", "353130"]);
+    expect(await totp("otpauth://totp/Harbor:buyer?secret=JBSWY3DPEHPK3PXP&issuer=Harbor", 0)).toBe(await totp(PORTAL_SETUP_KEY, 0));
+    await expect(totp("123456")).rejects.toThrow(/setup key/);
+  });
+  it("gets in with a new code on every run", async () => {
+    expect(tool().steps.map((s) => `${s.method} ${s.path}`)).toEqual(["GET /login", "POST /login", "POST /verify", "GET /orders"]);
+    expect(await runTool(tool(), { query: "rope" }, { ...SECRETS, totp: PORTAL_SETUP_KEY })).toMatchObject({ ok: true, data: { tables: [{ rows: [{ Order: "88145" }, { Order: "88152" }] }] } });
+  });
+  it("says which part of the sign-in was refused", async () => {
+    expect(await runTool(tool(), { query: "a" }, { ...SECRETS, totp: "AAAAAAAAAAAAAAAA" })).toMatchObject({ kind: "signed_out", message: expect.stringContaining("two-factor code") });
+    expect(await runTool(tool(), { query: "a" }, { ...SECRETS, totp: "123456" })).toMatchObject({ kind: "secret", message: expect.stringContaining("setup key") });
+    expect(await runTool(tool(), { query: "a" }, SECRETS)).toMatchObject({ kind: "secret", message: expect.stringContaining("PATCHBAY_CODED_TOTP") });
+  });
+  it("tells an old recording without the code that it is signed out", async () => {
+    expect(await runTool(orders(), { query: "a", status: "" }, SECRETS)).toMatchObject({ kind: "signed_out" });
+  });
+});
+
+describe("files of comma-separated values", () => {
+  it("returns a downloaded file as rows, though the browser did not record what was in it", async () => {
+    const { tool, notes } = buildFrom("export", site.base, { name: "export", inputs: { query: "lamp" } });
+    expect(tool.answer).toEqual({ type: "csv", labels: [] });
+    expect(notes.join()).toMatch(/cannot tell you if its columns change/);
+    expect(await runTool(tool, { query: "rope" }, SECRETS)).toMatchObject({ ok: true, data: { rows: [{ Order: "88145", Customer: "Crane & Sons", Item: "Rope cleat", Total: "$270.00" }, { Item: "Braided rope, 20 m" }] } });
+  });
+  it("names a column that changed, when the recording has the file", async () => {
+    const { tool } = build(readHar(har({ url: `${site.base}/orders.csv`, type: "text/csv", text: "Order,Customer,Item,Total\r\n1,A,B,C" })), { name: "export" });
+    const csv = (text: string) => ({ fetchImpl: (async () => new Response(text)) as typeof fetch });
+    expect(await runTool(tool, {}, {}, csv("Order,Customer,Product,Total\n"))).toMatchObject({ kind: "changed", changes: ['"Item" is missing from the file, which now has "Product"'] });
+    expect(await runTool(tool, {}, {}, csv("Order,Customer,Item,Total\n"))).toEqual({ ok: true, data: { rows: [] } });
+    expect(await runTool(tool, {}, {}, csv("<!doctype html><input type=password>"))).toMatchObject({ kind: "signed_out" });
+    expect(await runTool(tool, {}, {}, csv("<!doctype html><p>Down for repairs"))).toMatchObject({ kind: "changed" });
+  });
+});
+
 describe("when something is wrong, it says so and returns no data", () => {
   it("reports a wrong password", async () => {
     expect(await runTool(orders(), { query: "a", status: "" }, { ...SECRETS, password: "nope" })).toMatchObject({ ok: false, kind: "signed_out" });
@@ -66,6 +110,11 @@ describe("when something is wrong, it says so and returns no data", () => {
   it("treats an empty result as a result", async () => {
     expect(await runTool(orders(), { query: "zzz", status: "" }, SECRETS)).toMatchObject({ ok: true, data: { tables: [{ rows: [] }] } });
     expect(await runTool(stock(), { query: "zzz", in_stock: false }, SECRETS)).toMatchObject({ ok: true, data: { count: 0, items: [] } });
+  });
+  it("reports a page nested too deeply to read, and does not crash", async () => {
+    const tool = build(readHar(har({ url: "https://a.com/x", text: "<p>hi" })), { name: "t" }).tool;
+    const fetchImpl = (async () => new Response("<div>".repeat(20_000))) as typeof fetch;
+    expect(await runTool(tool, {}, {}, { fetchImpl })).toMatchObject({ ok: false, kind: "site", message: expect.stringContaining("nested") });
   });
   it("reports a site that is down", async () => {
     const tool = orders();

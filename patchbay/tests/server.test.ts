@@ -1,3 +1,4 @@
+import { Validator } from "@seriousme/openapi-schema-validator";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -91,6 +92,7 @@ describe("HTTP", () => {
     expect(rebound).toBe(403);
     expect((await fetch(`${base}/tools/nope`)).status).toBe(404);
     const spec = await (await fetch(`${base}/openapi.json`)).json();
+    expect(await new Validator().validate(spec)).toEqual({ valid: true });
     expect(spec.paths["/tools/orders"].post.requestBody.content["application/json"].schema.required).toEqual(["query"]);
     api.closeAllConnections();
     await new Promise((done) => api.close(done));

@@ -71,7 +71,11 @@ For the request that has the answer, patchbay looks at each value the browser se
 
 It keeps only the requests that are needed, signs in first if the recording shows how, and carries
 cookies between steps. Pages come back as their tables (or their text, if they have none) and JSON
-comes back as it is.
+comes back as it is. A CSV file that you downloaded comes back as rows.
+
+If the site asks for a six-digit code from an authenticator app, give the tool the setup key (the long
+code beside the QR code) in `PATCHBAY_<TOOL>_TOTP`, and it makes a fresh code on each run. The key is as
+sensitive as your password: together they are everything needed to sign in.
 
 **When a site changes, you hear about it.** The tool file holds the outline of the answer: column names,
 field names and types. If a run comes back different, it returns no data and says what moved, such as
@@ -93,9 +97,10 @@ runs every read-only tool with its example and exits 1 if any changed, so it can
 ## What it does not do
 
 - Sites whose requests are signed or encrypted by scripts in the page, or that need a captcha.
-- Two-factor sign-in. Use `--session cookie` with a cookie from your browser until it expires.
+- Codes sent by text message or email, passkeys, or a prompt on your phone. Use `--session cookie` with a
+  cookie from your browser until it expires.
 - Repair itself. When a site changes, record again.
-- File uploads and downloads.
+- File uploads, or downloads other than CSV.
 - Turn cards and lists into rows. Only real tables become rows; the rest comes back as text, and a change
   to a text page is not noticed.
 
@@ -103,7 +108,7 @@ runs every read-only tool with its example and exits 1 if any changed, so it can
 
 ```
 npm run typecheck
-npm test            # 42 tests, against recordings made in real Chrome and a live local site
+npm test            # 51 tests, against recordings made in real Chrome and a live local site
 npm run build
 npm run e2e         # drives the page in Chrome, downloads a tool and runs it
 ```

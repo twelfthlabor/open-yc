@@ -57,6 +57,11 @@ export function compareTables(before: TableShape[], now: TableShape[]): string[]
   });
 }
 
+export function compareColumns(before: string[], now: string[]): string[] {
+  const added = now.filter((l) => !before.includes(l));
+  return before.filter((l) => !now.includes(l)).map((l) => `"${l}" is missing from the file${added.length ? `, which now has ${added.map((a) => `"${a}"`).join(", ")}` : ""}`);
+}
+
 export function toJsonSchema(shape: Shape): Json {
   if (shape === "any") return {};
   if (isList(shape)) return { type: "array", items: toJsonSchema(shape.list) };

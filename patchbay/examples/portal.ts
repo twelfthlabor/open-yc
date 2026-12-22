@@ -3,9 +3,12 @@
 //   node examples/portal.ts        then sign in with buyer / harbor-demo
 import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { totp } from "../src/core/totp.ts";
 
 export const PORTAL_USER = "buyer";
 export const PORTAL_PASSWORD = "harbor-demo";
+/** What an authenticator app would be set up with, when the portal asks for a code. */
+export const PORTAL_SETUP_KEY = "JBSW Y3DP EHPK 3PXP";
 
 interface Order {
   id: string;
@@ -30,6 +33,8 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export interface PortalOptions {
   /** Changes the site the way real sites change, to show what patchbay reports. */
   redesigned?: boolean;
+  /** Asks for a code from an authenticator app after the password. */
+  twoFactor?: boolean;
 }
 
 export function createPortal(options: PortalOptions = {}): Server & { options: PortalOptions; orders: Order[] } {
@@ -70,9 +75,18 @@ export function createPortal(options: PortalOptions = {}): Server & { options: P
       const form = new URLSearchParams(await body(req));
       if (!session || form.get("csrf") !== session.csrf) return send(403, "text/html", page("Expired", "<p>This form has expired.</p>"));
       if (form.get("user") !== PORTAL_USER || form.get("password") !== PORTAL_PASSWORD) return send(200, "text/html", page("Sign in", "<p>Wrong user or password.</p>"));
-      session.user = PORTAL_USER;
       session.csrf = token();
+      if (options.twoFactor) return redirect("/verify");
+      session.user = PORTAL_USER;
       return redirect("/orders");
+    }
+    if (options.twoFactor && session && url.pathname === "/verify") {
+      const form = new URLSearchParams(await body(req));
+      if (req.method === "POST" && form.get("csrf") === session.csrf && form.get("code") === (await totp(PORTAL_SETUP_KEY))) {
+        session.user = PORTAL_USER;
+        return redirect("/orders");
+      }
+      return send(200, "text/html", page("Enter your code", `<form method="post" action="/verify"><input type="hidden" name="csrf" value="${session.csrf}"><label>Code <input name="code" inputmode="numeric" autocomplete="one-time-code"></label><button>Continue</button></form>`));
     }
 
     if (!session?.user) return url.pathname.startsWith("/api/") ? send(401, "application/json", '{"error":"signed out"}') : redirect("/login");
@@ -87,7 +101,13 @@ export function createPortal(options: PortalOptions = {}): Server & { options: P
         <p>${rows.length} orders</p>
         <table><caption>Orders</caption><thead><tr><th>Order</th><th>Customer</th><th>Item</th><th>${totalName}</th><th>Status</th></tr></thead><tbody>
         ${rows.map((o) => `<tr><td><a href="/orders/${o.id}">${o.id}</a></td><td>${esc(o.customer)}</td><td>${esc(o.item)}</td><td>${o.total}</td><td>${o.status}</td></tr>`).join("")}
-        </tbody></table><p><a href="/stock">Stock</a></p>`));
+        </tbody></table><p><a href="/orders.csv?${esc(url.searchParams.toString())}">Export</a> <a href="/stock">Stock</a></p>`));
+    }
+    if (url.pathname === "/orders.csv") {
+      const q = (url.searchParams.get("q") ?? "").toLowerCase();
+      const cell = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
+      const lines = [["Order", "Customer", options.redesigned ? "Product" : "Item", "Total"], ...orders.filter((o) => `${o.customer} ${o.item}`.toLowerCase().includes(q)).map((o) => [o.id, o.customer, o.item, o.total])];
+      return send(200, "text/csv", `\uFEFF${lines.map((l) => l.map(cell).join(",")).join("\r\n")}\r\n`, { "content-disposition": 'attachment; filename="orders.csv"' });
     }
 
     const order = /^\/orders\/(\d+)(\/notes)?$/.exec(url.pathname);
@@ -148,6 +168,6 @@ export async function startPortal(options: PortalOptions = {}, port = 0): Promis
 }
 
 if (import.meta.main) {
-  const { base } = await startPortal({ redesigned: process.argv.includes("--redesigned") }, 47610);
+  const { base } = await startPortal({ redesigned: process.argv.includes("--redesigned"), twoFactor: process.argv.includes("--two-factor") }, 47610);
   console.log(`Harbor Supply is on ${base}. Sign in with ${PORTAL_USER} / ${PORTAL_PASSWORD}.`);
 }
