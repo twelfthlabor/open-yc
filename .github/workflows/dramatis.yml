@@ -1,0 +1,54 @@
+name: dramatis
+on:
+  push:
+    paths: ["dramatis/**", ".github/workflows/dramatis.yml"]
+  pull_request:
+    paths: ["dramatis/**", ".github/workflows/dramatis.yml"]
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: ["22", "24"]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: dramatis
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: dramatis/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - run: npm run build:hosted
+      - run: node src/cli.ts --help
+
+  e2e:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: dramatis
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: dramatis/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright-core install --with-deps chrome
+      - run: npm run e2e
+        env:
+          E2E_OUT: e2e-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dramatis-screenshots
+          path: dramatis/e2e-out
