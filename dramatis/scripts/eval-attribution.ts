@@ -32,64 +32,84 @@ function parseCsv(text: string): string[][] {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const keyOf = (s: string) => norm(s).slice(0, 50);
+const strip = (s: string) => s.replace(/^(mr|mrs|ms|miss|dr|old|young|little|sir|lady|lord|captain|colonel|madame|countess|reverend|rev|professor)\s+/, "");
+
+interface Gold {
+  speaker: string;
+  /** How the book names the speaker: by name, by a pronoun or description, or not at all. */
+  type: string;
+  at: number;
+}
+const TYPES: Record<string, string> = { Explicit: "Named in a tag", Anaphoric: "Pronoun or description", Implicit: "No tag at all" };
+const totals = new Map<string, [number, number]>();
+const count = (key: string, ok: boolean) => {
+  const t = totals.get(key) ?? [0, 0];
+  totals.set(key, [t[0] + 1, t[1] + Number(ok)]);
+};
+const percent = (key: string) => {
+  const [all, right] = totals.get(key) ?? [0, 0];
+  return `${String(all).padStart(6)} lines  ${((100 * right) / Math.max(all, 1)).toFixed(1)}%`;
+};
+
 const only = process.argv[2];
-let totalMatched = 0, totalRight = 0, totalQuotes = 0, confidentRight = 0, confident = 0;
-const out: string[] = [];
-for (const novel of readdirSync(root)) {
-  if (only && novel !== only) continue;
+readdirSync(root).forEach((novel, index) => {
   const dir = `${root}/${novel}`;
-  if (!existsSync(`${dir}/novel_text.txt`)) continue;
-  const quotes = parseCsv(readFileSync(`${dir}/quotation_info.csv`, "utf8")).slice(1);
+  if ((only && novel !== only) || !existsSync(`${dir}/novel_text.txt`)) return;
+  // The rules were tuned by reading mistakes in the first half only, so the second shows how they do on new books.
+  const half = index % 2 ? "Held-out novels" : "Tuning novels";
   const chars = parseCsv(readFileSync(`${dir}/character_info.csv`, "utf8"));
-  const h = chars[0];
-  const nameCol = h.findIndex((c) => /main name/i.test(c));
-  const aliasCol = h.findIndex((c) => /aliases/i.test(c));
+  const nameCol = chars[0].findIndex((c) => /main name/i.test(c));
+  const aliasCol = chars[0].findIndex((c) => /aliases/i.test(c));
   const aliases = new Map<string, Set<string>>();
   for (const r of chars.slice(1)) {
     const names = new Set<string>([norm(r[nameCol] ?? "")]);
     for (const m of (r[aliasCol] ?? "").matchAll(/'([^']+)'|"([^"]+)"/g)) names.add(norm(m[1] ?? m[2]));
     aliases.set(r[nameCol], names);
   }
-  const gold = new Map<string, string>();
-  for (const q of quotes) {
+  const gold = new Map<string, Gold[]>();
+  for (const q of parseCsv(readFileSync(`${dir}/quotation_info.csv`, "utf8")).slice(1)) {
     const subs = [...(q[2] ?? "").matchAll(/'(.*?)'(?=[,\]])|"(.*?)"(?=[,\]])/gs)].map((m) => m[1] ?? m[2]);
-    for (const sub of subs.length ? subs : [q[1]]) {
-      const key = norm(sub.replaceAll(String.fromCharCode(92) + "n", " ")).slice(0, 50);
-      if (key.length > 3) gold.set(key, q[4]);
-    }
+    const starts = [...(q[3] ?? "").matchAll(/\[(\d+)/g)].map((m) => Number(m[1]));
+    (subs.length ? subs : [q[1]]).forEach((sub, i) => {
+      const key = keyOf(sub.replaceAll(String.fromCharCode(92) + "n", " "));
+      if (key.length > 3) gold.set(key, [...(gold.get(key) ?? []), { speaker: q[4], type: q[6], at: starts[i] ?? starts[0] ?? 0 }]);
+    });
   }
+  for (const found of gold.values()) found.sort((a, b) => a.at - b.at);
+
   const paragraphs = toParagraphs(readFileSync(`${dir}/novel_text.txt`, "utf8"));
-  const { lines } = attribute(paragraphs, { isHeading: isChapterHeading });
-  let matched = 0, right = 0;
-  const seen = new Set<string>();
+  const spoken = attribute(paragraphs, { isHeading: isChapterHeading }).lines.filter((l) => l.isSpoken);
+  const times = new Map<string, number>();
+  for (const l of spoken) times.set(keyOf(l.text), (times.get(keyOf(l.text)) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  const pairs = spoken.flatMap((line) => {
+    const key = keyOf(line.text);
+    const found = gold.get(key);
+    if (!found) return [];
+    const nth = seen.get(key) ?? 0;
+    seen.set(key, nth + 1);
+    // "I know," is said by many people. The nth time here is the nth time in the corpus, if both have as many.
+    if (found.length !== times.get(key) && new Set(found.map((g) => g.speaker)).size > 1) return [];
+    const g = found[Math.min(nth, found.length - 1)];
+    return [{ line, ...g }];
+  });
   // A first-person narrator is one person, labeled Narrator here and by name in the corpus. Score the
   // label against whichever real person it is most often.
-  const narratorVotes = new Map<string, number>();
-  for (const l of lines) {
-    if (!l.isSpoken || l.speaker !== "Narrator") continue;
-    const s = gold.get(norm(l.text).slice(0, 50));
-    if (s) narratorVotes.set(s, (narratorVotes.get(s) ?? 0) + 1);
-  }
-  const narratorIs = [...narratorVotes].sort((a, b) => b[1] - a[1])[0]?.[0];
-  for (const l of lines) {
-    if (!l.isSpoken) continue;
-    const key = norm(l.text).slice(0, 50);
-    if (key.length <= 3 || seen.has(key)) continue;
-    const speaker = gold.get(key);
-    if (!speaker) continue;
-    seen.add(key);
-    matched++;
+  const votes = new Map<string, number>();
+  for (const p of pairs) if (p.line.speaker === "Narrator") votes.set(p.speaker, (votes.get(p.speaker) ?? 0) + 1);
+  const narratorIs = [...votes].sort((a, b) => b[1] - a[1])[0]?.[0];
+  for (const { line, speaker, type } of pairs) {
     const names = aliases.get(speaker) ?? new Set([norm(speaker)]);
-    const said = norm(l.speaker === "Narrator" && narratorIs ? narratorIs : l.speaker);
-    const strip = (s: string) => s.replace(/^(mr|mrs|ms|miss|dr|old|young|sir|lady|lord|captain|colonel)\s+/, "");
+    const said = norm(line.speaker === "Narrator" && narratorIs ? narratorIs : line.speaker);
     const ok = [...names].some((n) => n === said || strip(n) === strip(said) || n.split(" ").includes(strip(said)) || strip(said).split(" ").includes(n));
-    if (ok) right++;
-    else if (process.env.SHOW && l.confidence >= Number(process.env.SHOW)) console.log(`[${l.confidence}] got ${l.speaker} want ${speaker}: ${l.text.slice(0, 70)}`);
-    if (l.confidence >= 0.8) { confident++; if (ok) confidentRight++; }
+    count(novel, ok);
+    count("ALL", ok);
+    count(half, ok);
+    count(TYPES[type] ?? "Not marked", ok);
+    count(`${half}: ${TYPES[type] ?? "Not marked"}`, ok);
+    if (line.confidence >= 0.8) count("Marked confident here", ok);
+    if (!ok && process.env.SHOW === (index % 2 ? "held" : "tuning")) console.log([novel, type, line.confidence, `got ${line.speaker}`, `want ${speaker}`, paragraphs[line.paragraph].slice(0, 300).replaceAll("\n", " ")].join(" | "));
   }
-  totalMatched += matched; totalRight += right; totalQuotes += quotes.length;
-  out.push(`${novel.padEnd(30)} ${String(matched).padStart(5)} quotes  ${((100 * right) / Math.max(matched, 1)).toFixed(1)}%`);
-}
-console.log(out.join("\n"));
-console.log(`\nALL  matched ${totalMatched} of ${totalQuotes} gold quotes, accuracy ${((100 * totalRight) / totalMatched).toFixed(1)}%`);
-console.log(`Tagged or beat lines only: ${confident} lines, accuracy ${((100 * confidentRight) / confident).toFixed(1)}%`);
+});
+if (!process.env.SHOW) for (const key of totals.keys()) console.log(key.padEnd(44), percent(key));

@@ -19,11 +19,11 @@ PR before.
 | Check | Result |
 |---|---|
 | `npm run typecheck` | Passes |
-| `npm test` | 150 of 150 pass |
+| `npm test` | 158 of 158 pass |
 | `npm run build`, `npm run build:hosted` | Both build |
 | `npm run e2e` (server mode, real browser, real speech model) | All pass |
 | `node e2e/drive.mjs --url <vite preview> --hosted` (speech in the browser) | All pass |
-| `npm run eval:attribution` | Not rerun. On 2026-11-07: 59.9% overall, 71.8% on tagged or beat lines, across 28 novels |
+| `npm run eval:attribution` | 69.0% overall, 68.7% on the 14 held-out novels. The rules before this scored 61.2% and 62.7% with the same scorer |
 
 To rerun the hosted test: `npx vite build --mode hosted`, then
 `npx vite preview --host 127.0.0.1 --port 47421 --strictPort`, then run the e2e command above in another shell.
@@ -69,7 +69,11 @@ the HLS playlist, share links and email sign-in.
 
 The full list is under Known limits in `README.md`. The biggest:
 
-- Rules alone often pick the wrong speaker on hard older novels: about 60% correct overall.
+- Rules alone often pick the wrong speaker on hard older novels: about 69% correct overall. Pronouns and
+  untagged lines are the weak part. Things that did not help: a longer or shorter memory than five
+  paragraphs, preferring people who talk a lot, and taking "She turned." at the start of a paragraph as
+  the other person. If you tune further, read mistakes only in the tuning half (`SHOW=tuning`).
+- `npm audit` reports `tar`. Only the speech runtime's install script uses it, and the app never does.
 - Link import works for Wattpad and Substack only. Medium and Reddit need pasted text, and AO3 needs its EPUB download.
 - English only.
 - The LLM pass has not been shown to improve anything. Claude has never been run for real, and `llama3.2:3b`

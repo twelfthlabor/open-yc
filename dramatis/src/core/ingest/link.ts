@@ -34,7 +34,7 @@ export function parseStoryUrl(raw: string): { url: URL; site: Site } {
     throw new InputError("That does not look like a link. It should start with https://");
   }
   const site = siteFor(url);
-  if (!site) throw new InputError("Links work from Wattpad, AO3, Reddit, Medium and Substack. For anything else, paste the text or upload a file.");
+  if (!site) throw new InputError("Links work from Wattpad and Substack. For anything else, paste the text or upload a file.");
   url.protocol = "https:";
   return { url, site };
 }

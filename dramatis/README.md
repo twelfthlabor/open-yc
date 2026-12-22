@@ -77,11 +77,20 @@ POST /api/auth/email, GET /api/auth/verify, POST /api/auth/logout
 
 ## How well it works, measured
 
-**Speaker detection with rules alone** is 59.9% correct across the 28 novels of the
+**Speaker detection with rules alone** is 69% correct across the 28 novels of the
 [Project Dialogism Novel Corpus](https://github.com/Priya22/project-dialogism-novel-corpus)
-(45,377 quotations), and 71.8% on lines with a tag or action beside them. It ranges from about 40%
-on the hardest books (*A Passage to India*) to 82% on *Anne of Green Gables*. These are hard 19th and early 20th century
-novels, where a line can go many turns untagged. Expect noticeably better on modern, tag-heavy
+(47,003 lines). I improved the rules by reading mistakes in 14 of the novels. The other 14 were kept for
+checking, and show what to expect on a new book:
+
+| In the 14 held-out novels | Correct |
+|---|---|
+| All lines | 68.7% |
+| A tag names the speaker ("said Anna") | 87.7% |
+| A pronoun or description ("he said", "the man said") | 58.4% |
+| Nothing says who it is | 56.2% |
+
+It ranges from 43% on the hardest book (*A Passage to India*) to 85% on *Anne of Green Gables*. These are
+hard 19th and early 20th century novels, where a line can go many turns untagged. Expect noticeably better on modern, tag-heavy
 fiction, but expect some wrong voices. On the test passage I ran through Audora, the rules match its
 labels on all 28 lines. That is one passage, written to be tricky, not a general comparison.
 

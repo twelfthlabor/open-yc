@@ -54,7 +54,7 @@ export function AddBook({ backend }: { backend: Backend }) {
           if (link.trim()) void run("Fetching the story", () => backend.addLink(link));
         }}
       >
-        <label htmlFor="story-link">A link from Wattpad, AO3, Reddit, Medium or Substack</label>
+        <label htmlFor="story-link">A link from Wattpad or Substack</label>
         <div className="joined">
           <input id="story-link" type="url" placeholder="https://" value={link} onChange={(e) => setLink(e.target.value)} disabled={Boolean(busy)} />
           <button type="submit" disabled={!link.trim() || Boolean(busy)}>Perform it</button>

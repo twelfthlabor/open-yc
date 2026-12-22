@@ -110,6 +110,45 @@ describe("attribution across a conversation", () => {
     expect(lines.find((l) => l.text === "Hello yourself,")?.speaker).toBe("Peter");
   });
 
+  const speakers = (text: string) => attribute(toParagraphs(text)).lines.filter((l) => l.isSpoken).map((l) => l.speaker);
+
+  it("reads a title that is also an exclamation, and a verb it does not know", () => {
+    expect(speakers(`"I fancy so," answered Lord Henry.\n\n"Are you hurt?" shrieked Diana.`)).toEqual(["Lord Henry", "Diana"]);
+  });
+
+  it("does not join a sentence opener or a place to a name", () => {
+    expect(speakers(`Hence Cecil said, "I know."\n\n"So do I," said Marjorie of Brenda.`)).toEqual(["Cecil", "Marjorie"]);
+  });
+
+  it("finds who \"the\" words name when more words follow", () => {
+    expect(speakers(`"Young man," said the Professor pleasantly.\n\n"How?" said the second gentleman with some wonder.\n\n"What?" asked the sleepy Noah.\n\n"Nothing," said the gamekeeper.`)).toEqual(["The Professor", "The second gentleman", "Noah", "The gamekeeper"]);
+  });
+
+  it("accepts a name that is also a word", () => {
+    expect(speakers(`They may come, and then May came. He saw May. He knew that May would, and he told May so.\n\n"It is," May brightly agreed.`)).toEqual(["May"]);
+  });
+
+  it("keeps a father and son apart when both speak", () => {
+    const talk = `"Go," said Mr. Emerson.\n\n"No," said George.\n\n`;
+    const text = `They all knew that George Emerson was there with Mr. Emerson.\n\n${talk}${talk}"Stay," said Mr. Emerson.`;
+    expect(speakers(text)).toEqual(["Mr. Emerson", expect.stringMatching(/^George/), "Mr. Emerson", expect.stringMatching(/^George/), "Mr. Emerson"]);
+  });
+
+  it("does not take \"he\" for the man being spoken to", () => {
+    expect(speakers(`"Stay," said Basil.\n\n"Why?" asked Dorian.\n\nThe clock struck.\n\n"I must go, Basil," he answered.`).at(-1)).toBe("Dorian");
+  });
+
+  it("lets \"the man\" mean someone new later in the book", () => {
+    const quiet = Array.from({ length: 8 }, () => "The rain fell on the road all day and nobody came.").join("\n\n");
+    const got = speakers(`"Halt," said the man.\n\n${quiet}\n\n"Sit," said Peter to his wife.\n\n"I will," said Anna.\n\n"Good," said the man.`);
+    expect(got.at(-1)).toBe("Peter");
+    expect(got[0]).not.toBe("Peter");
+  });
+
+  it("uses a later tag to settle the lines before it", () => {
+    expect(speakers(`"Who is it?"\n\n"Only me."\n\n"Come in, then," said Anna.\n\n"Thank you," said Peter.`)).toEqual(["Anna", "Peter", "Anna", "Peter"]);
+  });
+
   it("marks tagged lines as more certain than inferred ones", () => {
     const { lines } = attribute(toParagraphs(`"One," said Anna.\n\n"Two," said Peter.\n\n"Three."`));
     expect(lines[0].confidence).toBeGreaterThan(lines.at(-1)!.confidence);
