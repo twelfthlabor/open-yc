@@ -4,7 +4,7 @@
 import { newClaudeState, parseClaude } from "./claude.ts";
 import { newCodexState, parseCodex } from "./codex.ts";
 import { Store } from "./store.ts";
-import type { AgentKind, UsageReport } from "./types.ts";
+import type { HookAgent, UsageReport } from "./types.ts";
 
 export interface TranscriptFile {
   path: string; // relative path inside the dropped folder, either separator
@@ -15,7 +15,7 @@ export type OfflineUsage = UsageReport & { unverifiedModels: string[]; files: { 
 
 const base = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-export function agentForPath(path: string): AgentKind {
+export function agentForPath(path: string): HookAgent {
   return base(path).startsWith("rollout-") || /(^|[\\/])\.codex[\\/]/.test(path) ? "codex" : "claude-code";
 }
 

@@ -1,14 +1,15 @@
-// Tails Claude Code and Codex transcript files. Polls instead of fs.watch: watch events are
+// Tails Claude Code and Codex transcript files, and polls OpenCode's database. Polls instead of fs.watch: watch events are
 // unreliable for appends on Windows and network drives, and a 1 s poll of a few open files is cheap.
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { newClaudeState, parseClaude, type ClaudeState } from "../core/claude.ts";
 import { newCodexState, parseCodex, type CodexState } from "../core/codex.ts";
-import type { AgentEvent, AgentKind } from "../core/types.ts";
+import type { AgentEvent, HookAgent } from "../core/types.ts";
+import { OpenCodeReader } from "./opencode.ts";
 
 interface Tail {
   path: string;
-  agent: AgentKind;
+  agent: HookAgent;
   offset: number;
   claude?: ClaudeState;
   codex?: CodexState;
@@ -17,6 +18,7 @@ interface Tail {
 export interface WatchOptions {
   claudeProjects: string;
   codexSessions: string;
+  opencodeDb?: string;
   sinceMs: number; // ignore files not modified since
   onEvents: (events: AgentEvent[]) => void;
   pollMs?: number;
@@ -44,8 +46,10 @@ export class TranscriptWatcher {
   private timers: NodeJS.Timeout[] = [];
   private busy = false;
   private opts: WatchOptions;
+  private opencode?: OpenCodeReader;
   constructor(opts: WatchOptions) {
     this.opts = opts;
+    if (opts.opencodeDb) this.opencode = new OpenCodeReader(opts.opencodeDb, opts.sinceMs);
   }
 
   async discover(): Promise<void> {
@@ -76,16 +80,16 @@ export class TranscriptWatcher {
     }
   }
 
-  private async consider(path: string, agent: AgentKind, sinceMs: number): Promise<void> {
+  private async consider(path: string, agent: HookAgent, sinceMs: number): Promise<void> {
     if (this.tails.has(path)) return;
     if (!(await recent(path, sinceMs))) return;
     this.track(path, agent);
   }
 
   // Start tailing a file now, e.g. the transcript_path a hook just reported.
-  track(path: string, agent?: AgentKind): void {
+  track(path: string, agent?: HookAgent): void {
     if (this.tails.has(path)) return;
-    const kind: AgentKind = agent ?? (/[\\/]\.codex[\\/]|rollout-/.test(path) ? "codex" : "claude-code");
+    const kind: HookAgent = agent ?? (/[\\/]\.codex[\\/]|rollout-/.test(path) ? "codex" : "claude-code");
     this.tails.set(path, { path, agent: kind, offset: 0, claude: kind === "claude-code" ? newClaudeState() : undefined, codex: kind === "codex" ? newCodexState() : undefined });
   }
 
@@ -94,6 +98,8 @@ export class TranscriptWatcher {
     this.busy = true;
     try {
       for (const t of this.tails.values()) await this.read(t);
+      const events = this.opencode?.poll() ?? [];
+      if (events.length) this.opts.onEvents(events);
     } finally {
       this.busy = false;
     }
@@ -145,9 +151,10 @@ export class TranscriptWatcher {
   stop(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    this.opencode?.close();
   }
 
   get files(): string[] {
-    return [...this.tails.keys()];
+    return [...this.tails.keys(), ...(this.opencode?.sessions ? [this.opencode.path] : [])];
   }
 }

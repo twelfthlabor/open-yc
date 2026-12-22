@@ -26,7 +26,12 @@ describe("pricing", () => {
   });
 
   it("does not price a different model that shares a prefix", () => {
-    expect(priceFor("gpt-5.6-terra")).toBeNull();
+    expect(priceFor("gpt-5.9-terra")).toBeNull();
+    expect(priceFor("claude-opus-4.6")).toEqual(priceFor("claude-opus-4-6"));
+    expect(priceFor("gpt-5.4-mini")).toMatchObject({ input: 0.75, verified: true });
+    const long = { input: 200_000, output: 100_000, cacheRead: 100_000, cacheWrite5m: 0, cacheWrite1h: 0 };
+    expect(costOf("gpt-6.2-sol", long)).toBeCloseTo(2 * (0.4 + 0.01) + 1.5 * 1, 9); // over 272,000 prompt tokens
+    expect(costOf("gpt-6.2-sol", { ...long, cacheRead: 0 })).toBeCloseTo(0.4 + 1, 9);
     expect(priceFor("claude-opus-5x")).toBeNull();
     // A newer version is another model, and must not take an older one's price.
     for (const id of ["claude-opus-5-9", "claude-opus-5-9-20270101", "claude-fable-6", "claude-sonnet-4-9"]) expect(priceFor(id)).toBeNull();
@@ -73,11 +78,11 @@ describe("usage ledger", () => {
 
   it("reports unpriced models as unpriced tokens, not as free", () => {
     const l = new UsageLedger();
-    l.add(usage("a", "gpt-5.6-terra", { input: 500 }));
+    l.add(usage("a", "gpt-5.9-terra", { input: 500 }));
     l.add(usage("b", "claude-haiku-5-5"));
     const r = l.report();
     expect(r.totals.unpriced).toBe(500);
-    expect(r.byModel.find((m) => m.key === "gpt-5.6-terra")).toMatchObject({ costUsd: 0, unpriced: 500 });
+    expect(r.byModel.find((m) => m.key === "gpt-5.9-terra")).toMatchObject({ costUsd: 0, unpriced: 500 });
     expect(l.sessionTotals("s1").costUsd).toBeCloseTo(0.5, 10); // a million-token prompt pays the long-prompt price
   });
 

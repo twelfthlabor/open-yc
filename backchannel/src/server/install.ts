@@ -11,12 +11,12 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentKind } from "../core/types.ts";
+import type { HookAgent } from "../core/types.ts";
 
 export const HOOK_FILE = "backchannel-hook.mjs";
 export const HOOK_PATH = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "hook", HOOK_FILE);
 
-export const EVENTS: Record<AgentKind, string[]> = {
+export const EVENTS: Record<HookAgent, string[]> = {
   "claude-code": ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "Notification"],
   codex: ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "PermissionRequest"],
 };
@@ -30,7 +30,7 @@ interface Handler {
   timeout: number;
 }
 
-export function handlerFor(agent: AgentKind, opts: { node?: string; hook?: string; platform?: string } = {}): Handler {
+export function handlerFor(agent: HookAgent, opts: { node?: string; hook?: string; platform?: string } = {}): Handler {
   const node = (opts.node ?? process.execPath).replace(/\\/g, "/");
   const hook = (opts.hook ?? HOOK_PATH).replace(/\\/g, "/");
   if (agent === "claude-code") return { type: "command", command: node, args: [hook, agent], timeout: 5 };
@@ -64,12 +64,12 @@ function save(path: string, data: unknown): void {
   renameSync(tmp, path);
 }
 
-export function settingsPath(agent: AgentKind, scope: { userHome: string; project?: string; claudeDir?: string; codexDir?: string }): string {
+export function settingsPath(agent: HookAgent, scope: { userHome: string; project?: string; claudeDir?: string; codexDir?: string }): string {
   if (agent === "claude-code") return scope.project ? join(scope.project, ".claude", "settings.local.json") : join(scope.claudeDir ?? join(scope.userHome, ".claude"), "settings.json");
   return scope.project ? join(scope.project, ".codex", "hooks.json") : join(scope.codexDir ?? join(scope.userHome, ".codex"), "hooks.json");
 }
 
-export function install(agent: AgentKind, path: string, handler: Handler = handlerFor(agent)): string[] {
+export function install(agent: HookAgent, path: string, handler: Handler = handlerFor(agent)): string[] {
   const data = load(path);
   data.hooks ??= {};
   const added: string[] = [];

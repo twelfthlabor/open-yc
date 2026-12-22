@@ -1,6 +1,6 @@
 # backchannel
 
-One group chat to hear and steer your Claude Code and Codex agents.
+One group chat to hear and steer your Claude Code and Codex agents, and follow your OpenCode sessions.
 
 Every agent session on your machine reports into one channel. You see progress digests, decisions, assumptions, failing tests, blockers and finished turns. Press Listen to have them read aloud: blockers interrupt with a chime, and routine progress waits its turn. Reply in the chat, and the agent gets your message as it finishes its current step and keeps working with it. A Spend view shows tokens and estimated cost by provider, model, session and day.
 
@@ -20,7 +20,7 @@ The GIF is the hosted demo replaying a recorded run of real agents (`web/public/
 
 ## Run it
 
-Needs Node 22.18 or later, with Claude Code and/or Codex on the same machine.
+Needs Node 22.18 or later, with Claude Code, Codex or OpenCode on the same machine.
 
 ```bash
 git clone https://github.com/twelfthlabor/open-yc
@@ -55,7 +55,7 @@ Claude Code / Codex ── transcripts (~/.claude/projects, ~/.codex/sessions) �
         └──────────── hook: SessionStart, PostToolUse, Stop, Notification ◀────────┘ replies, blockers
 ```
 
-- **Reading.** The server tails the JSONL transcripts both agents already write (`src/server/watch.ts`). Parsers turn each line into typed events (`src/core/claude.ts`, `src/core/codex.ts`).
+- **Reading.** The server tails the JSONL transcripts both agents already write (`src/server/watch.ts`). Parsers turn each line into typed events (`src/core/claude.ts`, `src/core/codex.ts`). OpenCode keeps its sessions in a SQLite database instead, which the server opens read only (`src/server/opencode.ts`).
 - **Posting.** `src/core/posts.ts` folds the events into posts:
   - a progress digest per agent every 20 seconds ("edited 3 files, ran the tests, tests passed");
   - decisions and assumptions;
@@ -121,7 +121,9 @@ Replying to Codex was skipped: Codex runs a project hook only after you trust it
 
 ## Limits
 
-- Claude Code and Codex only (no OpenCode). Local sessions only.
+- Claude Code, Codex and OpenCode only. Local sessions only.
+- OpenCode sessions are read only: there is no OpenCode hook, so they take no replies. MCP calls inside them are not told apart from other tools.
+- Spend uses API list prices. A model outside the price table is shown at the cost OpenCode recorded for it, or as unpriced.
 - Posts are rule-based, not LLM-written. Summaries are the agent's own sentences.
 - Dictation works in the reply box, not system-wide.
 - Subagents do not post to the chat. What they spend is counted in the session that started them.

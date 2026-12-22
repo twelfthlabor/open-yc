@@ -66,7 +66,8 @@ describe("spend from dropped transcripts", () => {
       { path: "projects/-home-dev-projects-shop-api/notes.json", text: "{}" },
     ]);
 
-    expect(fromDrop.totals).toEqual(fromDisk.totals);
+    // Files are read in another order, so the sum can differ in its last bit.
+    expect(fromDrop.totals).toEqual({ ...fromDisk.totals, costUsd: expect.closeTo(fromDisk.totals.costUsd, 9) });
     expect(fromDrop.byModel).toEqual(fromDisk.byModel);
     expect(fromDrop.byProvider).toEqual(fromDisk.byProvider);
     expect(fromDrop.bySession.map((r) => r.total)).toEqual(fromDisk.bySession.map((r) => r.total));

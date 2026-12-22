@@ -13,7 +13,7 @@ Retrieved 2026-10-28. Sources are listed in `RESEARCH.md` (S1 is the YC launch p
 | 7 | Cost breakdowns | S1 | **done** | By provider, model, session and day. |
 | 8 | Token usage for skills and MCP servers | S1 | **partial** | Estimated: the characters of each MCP or skill call's input and result divided by four, with call counts, and labelled as an estimate. Transcripts don't attribute billed tokens to tools, so an exact figure isn't available. |
 | 9 | Voice-to-text for prompting | S1 | **partial** | Dictation in the reply box, through the browser's speech recognition (Chrome sends that audio to Google). Not system-wide: a browser tab can't own a global hotkey. |
-| 10 | Claude Code, Codex, OpenCode and more | S1 | **partial** | Claude Code and Codex. OpenCode isn't supported. |
+| 10 | Claude Code, Codex, OpenCode and more | S1 | **done, OpenCode read only** | Claude Code and Codex. OpenCode sessions are read from its SQLite database (`src/server/opencode.ts`) and appear in the chat and the spend view, but take no replies. Checked against a real database of 71 sessions and 8,766 model calls: every token total equals a direct count. |
 | 11 | Local and remote workspaces | S1 | **not done** | Local only: the server reads transcripts on the same machine. |
 | 12 | Desktop app | S1–S4 | **partial, by design** | A local server plus a browser tab, on Windows, macOS and Linux (CI runs all three). No installer, menu bar or tray icon. |
 | 13 | Stations, and a mix across all agents | S3, S4 | **done** | Stations and the Everyone channel. When tuned to one station you hear everything from that agent and only urgent posts from the others. |
@@ -26,6 +26,6 @@ Retrieved 2026-10-28. Sources are listed in `RESEARCH.md` (S1 is the YC launch p
 
 ## Known gaps worth doing next
 
-- OpenCode transcripts.
+- Replies to OpenCode sessions, through an OpenCode plugin.
 - A `Notification`-style hook for Codex approvals. Codex `PermissionRequest` is wired, but untested live for the trust reason in row 5.
 - Subagent (sidechain) transcripts are read for spend only. Their posts, and their MCP and skill estimates, are left out.

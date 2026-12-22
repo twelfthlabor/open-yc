@@ -1,5 +1,8 @@
 // Stable call signs for sessions, so the chat reads like a team channel instead of a list of UUIDs.
 // The same session id always gets the same name and color.
+import type { AgentKind } from "./types.ts";
+
+export const AGENT_LABEL: Record<AgentKind, string> = { "claude-code": "Claude Code", codex: "Codex", opencode: "OpenCode" };
 
 const NAMES = [
   "Wren", "Heron", "Kestrel", "Finch", "Plover", "Swift", "Tern", "Lark",

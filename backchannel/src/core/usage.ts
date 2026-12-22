@@ -18,6 +18,11 @@ interface ToolUse {
   chars: number;
 }
 
+// List price, or for a model outside the price table, the cost the agent itself recorded.
+function usdOf(r: UsageEvent): number | null {
+  return costOf(r.model, r) ?? r.recordedUsd ?? null;
+}
+
 export class UsageLedger {
   private records = new Map<string, UsageEvent>();
   private tools = new Map<string, ToolUse>();
@@ -40,7 +45,7 @@ export class UsageLedger {
     for (const r of this.records.values()) {
       if (r.sessionId !== sessionId) continue;
       tokens += r.input + r.output + r.cacheRead + r.cacheWrite5m + r.cacheWrite1h;
-      const c = costOf(r.model, r);
+      const c = usdOf(r);
       if (c == null) unpriced = true;
       else cost += c;
     }
@@ -119,7 +124,7 @@ function accumulate(g: UsageRow, r: UsageEvent): void {
   g.cacheRead += r.cacheRead;
   g.cacheWrite += write;
   g.total += total;
-  const c = costOf(r.model, r);
+  const c = usdOf(r);
   if (c == null) g.unpriced += total;
   else g.costUsd += c;
 }
