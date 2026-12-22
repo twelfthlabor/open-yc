@@ -31,7 +31,7 @@ jobs:
         run: node --test extension/
 
   web:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # playwright-core cannot install Chromium on 26.04, the current ubuntu-latest
     defaults:
       run:
         working-directory: aiwarden/web
