@@ -22,7 +22,7 @@
     "@anthropic-ai/sdk": "0.133.0",
     "@fontsource-variable/geist": "^5.3.0",
     "@gsap/react": "2.1.2",
-    "@hono/node-server": "2.1.4",
+    "@hono/node-server": "2.1.13",
     "@react-three/fiber": "9.8.1",
     "@tailwindcss/vite": "4.3.3",
     "class-variance-authority": "^0.7.1",
@@ -30,7 +30,7 @@
     "cn": "^0.4.0",
     "country-flag-icons": "1.6.20",
     "gsap": "3.15.0",
-    "hono": "4.13.13",
+    "hono": "4.13.27",
     "idb": "8.0.4",
     "lucide-react": "^1.54.0",
     "motion": "14.1.0",
@@ -59,7 +59,7 @@
     "topojson-client": "3.1.0",
     "tsx": "4.23.15",
     "typescript": "7.0.2",
-    "vite": "8.3.4",
+    "vite": "8.4.5",
     "vitest": "5.0.3",
     "world-atlas": "2.0.2"
   }
