@@ -6,6 +6,8 @@ call comes in. A dispatcher takes each suggestion or leaves it.
 
 There is no model and no key. It runs in the browser, and the shop's customers and sales never leave it.
 
+![The front page: a road map with the vans on it and a button to send Carla home sick](docs/front.png)
+
 ![The board after a technician is taken off for the day, with the suggested changes beside it](docs/page.png)
 
 An open-source rebuild of the product category that Fleety (YC F26) works in. Not affiliated with it,
