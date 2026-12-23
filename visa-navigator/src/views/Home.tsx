@@ -40,8 +40,7 @@ export function Home({ onNew, onOpen }: { onNew: (destination?: string) => void;
             </AnimatedShinyText>
           </div>
           <h1 className="font-heading text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-5xl">
-            Your visa, handled{' '}
-            <span className="bg-gradient-to-r from-primary via-sky-500 to-violet-500 bg-clip-text text-transparent">calmly</span>.
+            Your visa, handled calmly.
           </h1>
           <p className="mt-4 max-w-xl text-lg text-pretty text-muted-foreground">
             Tell us your passport and destination. Visa Navigator works out what you need, checks every document against the official requirement, prepares every form answer, and
