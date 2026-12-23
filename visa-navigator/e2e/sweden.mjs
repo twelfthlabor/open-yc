@@ -11,6 +11,10 @@ const CHROME = process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Applic
 const OUT = process.env.E2E_SHOTS ?? path.join(import.meta.dirname, 'shots', 'sweden');
 mkdirSync(OUT, { recursive: true });
 
+// Trip dates are relative to today, so this test does not expire.
+const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const longDay = (offset) => new Date(day(offset)).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).replace(/^(\w+) /, '$1, ');
+
 const val = (c) => (c === '<' ? 0 : /\d/.test(c) ? Number(c) : c.charCodeAt(0) - 55);
 const cd = (s) => String([...s].reduce((sum, c, i) => sum + val(c) * [7, 3, 1][i % 3], 0) % 10);
 const pad = (s, n) => (s + '<'.repeat(n)).slice(0, n);
@@ -44,9 +48,6 @@ const tinyPdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endob
 
 try {
   await page.goto(URL);
-  await page.getByLabel('Passphrase', { exact: true }).fill('sweden-e2e-pass');
-  await page.getByLabel('Confirm passphrase').fill('sweden-e2e-pass');
-  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.getByText('Your visa, handled').waitFor();
   check('Home offers Sweden', await page.getByRole('button', { name: 'Apply for Sweden' }).isVisible());
   await shot('01-home', 2000);
@@ -58,8 +59,10 @@ try {
   await page.getByPlaceholder('Search countries…').fill('Egypt');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Arrival date').fill('2026-12-01');
-  await page.getByLabel('Departure date').fill('2026-12-05');
+  await page.getByLabel('Arrival date').fill(day(-1));
+  check('An arrival date in the past is refused', (await page.getByText('That arrival date has already passed.').isVisible()) && (await page.getByRole('button', { name: 'Continue' }).isDisabled()));
+  await page.getByLabel('Arrival date').fill(day(60));
+  await page.getByLabel('Departure date').fill(day(64));
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('Lead traveller', { exact: true }).fill('Laila');
   await page.getByRole('button', { name: 'See what we need' }).click();
@@ -67,6 +70,9 @@ try {
   check('Egypt→Sweden needs a Schengen visa, €90', await page.getByText('€90 for ages 12 and over, €45 for children aged 6 to under 12').first().isVisible());
   await shot('02-route');
   await page.getByRole('button', { name: 'Start this application' }).click();
+  await page.getByLabel('Passphrase', { exact: true }).fill('sweden-e2e-pass');
+  await page.getByLabel('Confirm passphrase').fill('sweden-e2e-pass');
+  await page.getByRole('button', { name: 'Create vault' }).click();
   await page.getByText('Your plan').waitFor();
 
   // ---- Passport ----
@@ -90,7 +96,7 @@ try {
   await funds.getByLabel('Account holder').fill('LAILA MANSOUR');
   await funds.getByLabel('Currency (e.g. EUR)').fill('SEK');
   await funds.getByLabel('Closing balance').fill('3600');
-  await funds.getByLabel('Statement end date').fill('2026-10-20');
+  await funds.getByLabel('Statement end date').fill(day(-5));
   await funds.getByRole('button', { name: 'Check details' }).click();
   await funds.getByText('Verified').waitFor();
   check('Funds verified against SEK 700 × 5 days × 1 traveller', true);
@@ -120,21 +126,21 @@ try {
   const issues = page.getByRole('list', { name: 'Itinerary issues' });
   check('Consistency check flags the missing return flight', await issues.getByText(/No flight on your departure date/).isVisible());
   await page.getByRole('button', { name: 'Add flight' }).click();
-  await page.getByLabel('Flight date').last().fill('2026-12-05');
+  await page.getByLabel('Flight date').last().fill(day(64));
   await page.getByLabel('From', { exact: true }).last().fill('ARN');
   await page.getByLabel('To', { exact: true }).last().fill('CAI');
   await page.getByText('Every day and night is covered, and flights match the trip dates.').waitFor();
   check('Day-by-day plan has 5 rows and no issues once the return flight is added', (await page.getByRole('region', { name: 'Day-by-day plan' }).locator('tbody tr').count()) === 5);
   await page.getByRole('button', { name: 'Build itinerary' }).click();
   const itin = await page.getByLabel('Itinerary text').inputValue();
-  check('Itinerary document lists every day', itin.includes('Day 1 (Tuesday, 1 December 2026): Stockholm') && itin.includes('Day 5 (Saturday, 5 December 2026)') && itin.includes('Overnight: Hotel Gamla'));
+  check('Itinerary document lists every day', itin.includes(`Day 1 (${longDay(60)}): Stockholm`) && itin.includes(`Day 5 (${longDay(64)})`) && itin.includes('Overnight: Hotel Gamla'));
   await shot('05-itinerary');
 
   // ---- Cover letter ----
   await nav('Cover letter');
   await page.getByRole('button', { name: 'Draft from my answers' }).click();
   const letter = await page.getByLabel('Cover letter text').inputValue();
-  check('Cover letter uses the trip facts', letter.includes('Laila Mansour') && letter.includes('1 December 2026') && letter.includes('Architect'));
+  check('Cover letter uses the trip facts', letter.includes('Laila Mansour') && letter.includes(longDay(60).split(', ')[1]) && letter.includes('Architect'));
   await shot('06-cover-letter');
 
   // ---- Booking ----
@@ -158,7 +164,7 @@ try {
   await download.saveAs(file);
   const html = readFileSync(file, 'utf8');
   check('Packet masks the passport number and email by default', !html.includes('A9876543') && !html.includes('laila@example.com') && html.includes('543'), `number:${html.includes('A9876543')} email:${html.includes('laila@example.com')} tail:${html.includes('543')}`);
-  check('Packet holds rubric, sources, itinerary and cover letter', html.includes('Automatic pre-review') && html.includes('migrationsverket.se') && html.includes('Day 1 (Tuesday') && html.includes('To the visa officer'));
+  check('Packet holds rubric, sources, itinerary and cover letter', html.includes('Automatic pre-review') && html.includes('migrationsverket.se') && html.includes(`Day 1 (${longDay(60)}`) && html.includes('To the visa officer'));
   // ---- US leg: DS-160 answers and interview booking steps ----
   await page.getByRole('button', { name: 'Visa Navigator' }).first().click();
   await page.getByRole('button', { name: 'Apply for United States' }).click();
@@ -167,8 +173,8 @@ try {
   await page.getByPlaceholder('Search countries…').fill('Egypt');
   await page.keyboard.press('Enter');
   await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByLabel('Arrival date').fill('2027-03-01');
-  await page.getByLabel('Departure date').fill('2027-03-10');
+  await page.getByLabel('Arrival date').fill(day(90));
+  await page.getByLabel('Departure date').fill(day(99));
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByLabel('Lead traveller', { exact: true }).fill('Laila');
   await page.getByRole('button', { name: 'See what we need' }).click();

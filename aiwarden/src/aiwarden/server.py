@@ -11,6 +11,7 @@ import os
 import re
 import sqlite3
 import threading
+import time
 import urllib.request
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
@@ -775,13 +776,26 @@ def make_handler(store: Store, token: str | None, extension_ids=None, config: di
                                         "Access-Control-Max-Age": "600"})
             self._send(204, b"", "text/plain")
 
+        def _bad_length(self, length: int, limit: int) -> None:
+            self._json(413 if length > limit else 400, {"error": "bad length"})
+            # Closing while the client still sends resets the connection, and it never sees the answer.
+            # Discard what arrives, within limits, so a client cannot hold the thread.
+            self.close_connection = True
+            deadline, left = time.monotonic() + 5, min(length, MAX_BODY)
+            try:
+                self.connection.settimeout(1)
+                while left > 0 and time.monotonic() < deadline and (got := self.rfile.read1(min(left, 65536))):
+                    left -= len(got)
+            except OSError:
+                pass
+
         def _read_json(self, limit: int):
             try:
                 length = int(self.headers.get("Content-Length") or 0)
             except ValueError:
                 length = -1
             if length <= 0 or length > limit:
-                self._json(413 if length > limit else 400, {"error": "bad length"})
+                self._bad_length(length, limit)
                 return None, False
             try:
                 return json.loads(self.rfile.read(length)), True
@@ -842,7 +856,7 @@ def make_handler(store: Store, token: str | None, extension_ids=None, config: di
             except ValueError:
                 length = -1
             if length <= 0 or length > MAX_BODY:
-                return self._json(413 if length > MAX_BODY else 400, {"error": "bad length"})
+                return self._bad_length(length, MAX_BODY)
             try:
                 report = json.loads(self.rfile.read(length))
             except ValueError:

@@ -27,7 +27,8 @@ export function CopyLine({ text, label }: { text: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="copy-line">
-      <code>{text}</code>
+      {/* it scrolls sideways, so the keyboard must be able to reach it */}
+      <code tabIndex={0}>{text}</code>
       <button
         type="button"
         className="icon-btn"

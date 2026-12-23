@@ -46,7 +46,7 @@ aiwarden serve --local          # web console for this machine
 | | |
 |---|---|
 | **Discover** | AI apps installed or running (Claude Code/Desktop, Cursor, Windsurf, VS Code + Copilot/Cline/Roo/Continue, Codex, Gemini CLI, Zed, Antigravity, opencode, Ollama, LM Studio, ...). AI browser extensions in Chrome, Edge and Brave. Claude Code skills, plugins, hooks and permission mode. |
-| **Map MCP** | Every MCP server configured in Claude Code (user, local, project `.mcp.json`), Claude Desktop, Cursor, Windsurf, VS Code (`mcp.json`, `settings.json`), Cline, Roo Code, Gemini CLI, Codex (`config.toml`) and Zed. Transport, package, remote host and env var names. |
+| **Map MCP** | Every MCP server configured in Claude Code (user, local, project `.mcp.json`, and the servers installed plugins bring along), Claude Desktop, Cursor, Windsurf, VS Code (`mcp.json`, `settings.json`), Cline, Roo Code, Gemini CLI, Codex (`config.toml`) and Zed. Transport, package, remote host and env var names. |
 | **Find risk** | Plaintext tokens in MCP configs, remote MCP over plain HTTP, unpinned `npx`/`uvx` packages, MCP servers given `/` or `C:\`, shell-exec servers, agents set to bypass approvals, AI extensions with access to every site. |
 | **Measure use** | Tokens and estimated $ cost per agent, model, project, day, user and team, tool calls, and MCP calls per server, from Claude Code, Codex and Gemini CLI transcripts. It also replays past tool calls through the guard rules to show what *would* have been blocked. |
 | **Ask** | `aiwarden ask "which teams' token usage doubled this month?"`: a deterministic query engine over one report or a whole collector, with an optional Claude translator for free-form questions. |
@@ -129,12 +129,14 @@ This lets you slice usage, cost and findings by team, user or app.
 
 aiwarden prices token counts from a table in `src/aiwarden/pricing.py`. The table is dated
 (`PRICES_AS_OF`) and must be updated by hand when list prices change.
-- Prices for current Anthropic models come from Anthropic's model table, as cached on
-  2026-10-06.
-- Prices for older Claude models (Sonnet 4.5, Opus 4.1 and others), OpenAI and Google were
-  not checked against the providers' pricing pages. They are marked unverified, and
-  `aiwarden usage` says so.
-- A model with no price is listed as unpriced. Its cost is not guessed.
+- Claude prices were read from Anthropic's pricing page on 2026-12-22, including 1-hour cache
+  writes, fast mode and the higher Haiku 5.5 price for long prompts.
+- OpenAI and Google prices were read from their pricing pages on the same day, including the higher
+  rates for long prompts. Models those pages no longer list (GPT-5, o3, Gemini 2.5 Pro and Flash,
+  Claude 3.5 Haiku) keep a remembered price. They are marked unverified, and `aiwarden usage` says so.
+- Gemini 3.8 Flash and 3.6 Flash use the price that starts on 1 January 2027, so December 2026 use is
+  shown at twice its cost.
+- A newer version of a model never borrows the older one's price. A model with no price is listed as unpriced. Its cost is not guessed.
 
 Override or add prices in `config.toml`:
 
@@ -143,11 +145,11 @@ Override or add prices in `config.toml`:
 input = 3.0          # USD per million tokens
 output = 15.0
 cache_read = 0.30    # default 0.1 x input
-cache_write = 3.75   # default 1.25 x input
+cache_write = 3.75   # default 1.25 x input; 1-hour writes cost 1.6 x this
 ```
 
 The estimate is what the usage would cost at API list prices. It ignores subscriptions
-(Claude Max, ChatGPT plans), batch discounts and long-context surcharges. Reports carry
+(Claude Max, ChatGPT plans), batch discounts and the surcharge for US-only inference. Reports carry
 `cost_usd` per model, app, day and session, plus a total in `summary.cost_usd`.
 
 ## Asking questions
@@ -333,7 +335,6 @@ Known limits for v0.1:
   `mcp__server__tool`, `server__tool` and `mcp_context`.
 - The Gemini transcript schema comes from third-party documentation. It was tested only on
   synthetic files, never on files a real Gemini CLI wrote.
-- The OpenAI and Google prices are unverified.
 - The `ask` parser understands only the listed question patterns. Anything else needs
   `--query` or `ANTHROPIC_API_KEY`.
 - Browser extension discovery covers Chromium browsers only.

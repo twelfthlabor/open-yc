@@ -11,6 +11,9 @@ import { croatiaRules, needsBiometricQuestion, schengenBucket, schengenVisaNeed,
 import type { ChecklistItem, DestinationRules, Route, Source, TripInput } from './types';
 import { monthsBetween } from './uk';
 
+const RECHECKED = '2026-12-22';
+const NOT_RECHECKED = '2026-10-23'; // France-Visas refuses automated requests
+
 const src = (label: string, url: string, retrievedOn = '2026-10-10'): Source => ({ label, url, retrievedOn });
 
 export interface SchengenState {
@@ -69,39 +72,41 @@ export function isSchengenDestination(code: string): boolean {
 const VISA_CODE = src(
   'Regulation (EC) No 810/2009 (Visa Code), Article 15: travel medical insurance of at least €30,000',
   'https://eur-lex.europa.eu/legal-content/EN/ALL/?uri=CELEX:32009R0810',
+  RECHECKED,
 );
 
 const MAIN_DESTINATION =
   'Visiting several Schengen countries? Apply to the country where you will spend the longest time; if the stays are equal, to the first one you enter.';
 
-// ---- Country profiles (retrieved 2026-10-23) ----
+// Swedish Migration Agency, notice of 21 September 2026 on the page cited as STATE_SOURCES.sweden.
+const SWEDEN_RUSSIAN_PASSPORTS = 'Since 1 October 2026 Sweden does not recognise ordinary Russian passports without a chip. You need a biometric passport.';
 
-const TODAY_SOURCES = '2026-10-23';
+// ---- Country profiles ----
 
 export const STATE_SOURCES = {
   sweden: src(
     'Swedish Migration Agency: Visiting Sweden for up to 90 days (entry visa) — SEK 700 a day, VFS Global, form 119031',
     'https://www.migrationsverket.se/en/you-want-to-apply/visiting-sweden/visiting-sweden-for-up-to-90-days-entry-visa.html',
-    TODAY_SOURCES,
+    RECHECKED,
   ),
   swedenForm: src(
     'Swedish Migration Agency: Application for Schengen visa (form 119031, PDF), linked from the page above',
     'https://www.migrationsverket.se/en/you-want-to-apply/visiting-sweden/visiting-sweden-for-up-to-90-days-entry-visa.html',
-    TODAY_SOURCES,
+    RECHECKED,
   ),
-  franceVisas: src('France-Visas: the official visa website for France (online application and centre booking)', 'https://france-visas.gouv.fr/en/', TODAY_SOURCES),
+  franceVisas: src('France-Visas: the official visa website for France (online application and centre booking)', 'https://france-visas.gouv.fr/en/', NOT_RECHECKED),
   franceFunds: src(
     'France-Visas: Your arrival in France — €120 a day, €65 with a hotel booking, €32.50 with an attestation d’accueil (page blocks automated reading; check it yourself)',
     'https://france-visas.gouv.fr/en/your-arrival-in-france',
-    TODAY_SOURCES,
+    NOT_RECHECKED,
   ),
   nlApply: src(
     'NetherlandsWorldwide: Apply for a Schengen visa (online form, then VFS Global appointment; example page for India)',
     'https://www.netherlandsworldwide.nl/visa-the-netherlands/schengen-visa/apply-india',
-    TODAY_SOURCES,
+    RECHECKED,
   ),
-  nlForm: src('Dutch Ministry of Foreign Affairs: online Schengen short-stay application form', 'https://consular.mfaservices.nl/schengen-visa/short-stay?lang=en', TODAY_SOURCES),
-  nlFunds: src('IND: Short stay, holiday or business visa — at least €55 per person per day', 'https://ind.nl/en/short-stay/short-stay-holiday-or-business-visa', TODAY_SOURCES),
+  nlForm: src('Dutch Ministry of Foreign Affairs: online Schengen short-stay application form', 'https://consular.mfaservices.nl/schengen-visa/short-stay?lang=en', RECHECKED),
+  nlFunds: src('IND: Short stay, holiday or business visa — at least €55 per person per day', 'https://ind.nl/en/short-stay/short-stay-holiday-or-business-visa', RECHECKED),
 };
 
 interface StateProfile {
@@ -205,7 +210,7 @@ export function stateProfile(code: string): StateProfile | undefined {
   return PROFILES[code];
 }
 
-function schengenVisaRoute(s: SchengenState): Route {
+function schengenVisaRoute(s: SchengenState, nationality: string): Route {
   const S = SCHENGEN_SOURCES;
   const p = PROFILES[s.code];
   const prefix = s.code.toLowerCase();
@@ -252,7 +257,7 @@ function schengenVisaRoute(s: SchengenState): Route {
       'Pay the €90 visa fee (plus any visa centre fee).',
       'Track the decision. It usually takes 15 days.',
     ],
-    notes: [MAIN_DESTINATION, ...(p?.notes ?? []), 'A visa does not guarantee entry. Carry your documents when you travel.', 'Consulates may ask for more documents than this list.'],
+    notes: [...(s.code === 'SWE' && nationality === 'RUS' ? [SWEDEN_RUSSIAN_PASSPORTS] : []), MAIN_DESTINATION, ...(p?.notes ?? []), 'A visa does not guarantee entry. Carry your documents when you travel.', 'Consulates may ask for more documents than this list.'],
     sources: [S.euApply, S.regulation, VISA_CODE, s.info, ...(p?.sources ?? [])],
     features: ['travellers', 'documents', 'form', 'itinerary', 'cover_letter', 'appointment', 'notifications', 'review'],
   };
@@ -323,7 +328,7 @@ function resolveState(s: SchengenState, input: TripInput): Route {
       features: [],
     };
   }
-  if (need === 'visa') return schengenVisaRoute(s);
+  if (need === 'visa') return schengenVisaRoute(s, input.nationality);
   if (need === 'visa_free') {
     const agreement = schengenBucket(input.nationality) === 'annex_ii_agreement';
     return schengenVisaFreeRoute(

@@ -46,6 +46,13 @@ describe('Schengen states', () => {
     expect(resolveRoute(trip({ nationality: 'SRB', destination: 'FRA', biometricPassport: true }), TODAY).kind).toBe('visa_free');
   });
 
+  it('warns only Russian passport holders that Sweden needs a biometric passport', () => {
+    const says = (p: Partial<TripInput>) => resolveRoute(trip(p), TODAY).notes.some((n) => n.includes('Russian passports without a chip'));
+    expect(says({ nationality: 'RUS' })).toBe(true);
+    expect(says({ nationality: 'EGY' })).toBe(false);
+    expect(says({ nationality: 'RUS', destination: 'ITA' })).toBe(false);
+  });
+
   it('long stays and study are not covered for any state', () => {
     expect(resolveRoute(trip({ purpose: 'study' }), TODAY).kind).toBe('not_covered');
     expect(resolveRoute(trip({ returnDate: '2027-06-01' }), TODAY).kind).toBe('not_covered');
@@ -79,7 +86,7 @@ describe('Sweden (full service)', () => {
     const funds = r.checklist.find((c) => c.id === 'funds')!;
     expect(funds.label).toContain('SEK 700');
     expect(funds.source.url).toContain('migrationsverket.se');
-    expect(funds.source.retrievedOn).toBe('2026-10-23');
+    expect(funds.source.retrievedOn).toBe('2026-12-22');
   });
   it('checks a statement against SEK 700 × days × travellers', () => {
     const t = newTrip(trip({}), ['A', 'B']);

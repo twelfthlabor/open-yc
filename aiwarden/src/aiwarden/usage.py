@@ -160,6 +160,17 @@ def _before(ts: str | None, since: str | None) -> bool:
     return bool(since) and (not ts or ts[:10] < since)
 
 
+def _model_calls(usage: dict) -> list[dict]:
+    """The model calls behind one message. There can be several (an advisor, a fallback model), each
+    priced at its own model's rates; the message's own totals leave the other models' tokens out."""
+    steps = usage.get("iterations")
+    steps = [u for u in steps if isinstance(u, dict)] if isinstance(steps, list) else []
+    if any(u.get("type") == "fallback_message" for u in steps):
+        # shortcut: a model that declined before any output is billed only for some refusal categories; counted as free.
+        steps = [u for u in steps if u.get("output_tokens")]
+    return steps or [usage]
+
+
 def _claude_code(env: Env, acc: _Acc, since: str | None) -> None:
     seen_msgs: set[str] = set()
     seen_tools: set[str] = set()
@@ -177,10 +188,14 @@ def _claude_code(env: Env, acc: _Acc, since: str | None) -> None:
             usage = msg.get("usage")
             if isinstance(usage, dict) and mid and mid not in seen_msgs:
                 seen_msgs.add(mid)
-                acc.tokens("claude-code", s, msg.get("model"), ts, {
-                    "input_tokens": usage.get("input_tokens"), "output_tokens": usage.get("output_tokens"),
-                    "cache_read_tokens": usage.get("cache_read_input_tokens"),
-                    "cache_write_tokens": usage.get("cache_creation_input_tokens")})
+                for step in _model_calls(usage):
+                    split = step.get("cache_creation")
+                    acc.tokens("claude-code", s, step.get("model") or msg.get("model"), ts, {
+                        "input_tokens": step.get("input_tokens"), "output_tokens": step.get("output_tokens"),
+                        "cache_read_tokens": step.get("cache_read_input_tokens"),
+                        "cache_write_tokens": step.get("cache_creation_input_tokens"),
+                        "cache_write_1h_tokens": split.get("ephemeral_1h_input_tokens") if isinstance(split, dict) else 0,
+                        "fast": usage.get("speed") == "fast"})
             content = msg.get("content")
             for block in content if isinstance(content, list) else []:
                 if isinstance(block, dict) and block.get("type") == "tool_use":
@@ -206,7 +221,9 @@ def _codex_args(p: dict) -> tuple[str, dict]:
 
 def _codex(env: Env, acc: _Acc, since: str | None) -> None:
     for path in _safe_glob(env.home / ".codex" / "sessions", "**/*.jsonl"):
-        sid, cwd, model, last_total, last_ts = path.stem, None, None, None, None
+        sid, cwd, model = path.stem, None, None
+        prev: dict = {}
+        turns: list[tuple[str | None, str | None, dict]] = []
         calls: list[tuple[str, dict, str | None]] = []
         for obj in _lines(path):
             ts = obj.get("timestamp")
@@ -218,23 +235,27 @@ def _codex(env: Env, acc: _Acc, since: str | None) -> None:
                 model = p.get("model") or model
             elif kind == "event_msg" and p.get("type") == "token_count":
                 info = p.get("info") if isinstance(p.get("info"), dict) else {}
-                if isinstance(info.get("total_token_usage"), dict):
-                    last_total, last_ts = info["total_token_usage"], ts
+                # Counts are running totals and can repeat. Each increase is one request, with its own day,
+                # model and price (which can depend on the size of that request).
+                total = info.get("total_token_usage")
+                if isinstance(total, dict):
+                    used = {out: max(0, int(total.get(k) or 0) - int(prev.get(k) or 0)) for k, out in (
+                        ("input_tokens", "input_tokens"), ("output_tokens", "output_tokens"), ("cached_input_tokens", "cache_read_tokens"))}
+                    prev = total
+                    if any(used.values()) and not _before(ts, since):
+                        turns.append((model, ts, used))
             elif kind == "response_item" and p.get("type") in {"function_call", "local_shell_call", "custom_tool_call"}:
                 if not _before(ts, since):
                     calls.append((*_codex_args(p), ts))
-        count_tokens = bool(last_total) and not _before(last_ts, since)
-        if not calls and not count_tokens:
+        if not calls and not turns:
             continue
         s = acc.session("codex", sid, cwd)
         for name, args, ts in calls:
             acc.touch(s, ts)
             acc.tool("codex", s, name, args, ts)
-        if count_tokens:
-            acc.touch(s, last_ts)
-            acc.tokens("codex", s, model, last_ts, {
-                "input_tokens": last_total.get("input_tokens"), "output_tokens": last_total.get("output_tokens"),
-                "cache_read_tokens": last_total.get("cached_input_tokens"), "cache_write_tokens": 0})
+        for used_model, ts, used in turns:
+            acc.touch(s, ts)
+            acc.tokens("codex", s, used_model, ts, used)
 
 
 def _gemini_messages(path: Path) -> tuple[dict, list[dict]]:

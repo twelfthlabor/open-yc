@@ -21,8 +21,8 @@ APPS = {
     "claude-desktop": ("Claude Desktop", "Anthropic", "desktop"),
     "vscode": ("VS Code + Copilot", "Microsoft", "ide"),
 }
-MODELS = {"claude-code": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "codex": ["gpt-6"], "gemini-cli": ["gemini-3-pro"]}
-PRICES = {"claude-sonnet-5-5": (3, 15), "claude-opus-5-5": (15, 75), "claude-haiku-5-5": (1, 5), "gpt-6": (2.5, 10), "gemini-3-pro": (2, 12)}
+MODELS = {"claude-code": ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"], "codex": ["gpt-6.2-sol"], "gemini-cli": ["gemini-3.1-pro-preview"]}
+PRICES = {"claude-sonnet-5-5": (2, 10), "claude-opus-5-5": (4, 20), "claude-haiku-5-5": (0.1, 0.5), "gpt-6.2-sol": (2, 10), "gemini-3.1-pro-preview": (2, 12)}
 SERVERS = [
     ("github", "stdio", "@modelcontextprotocol/server-github", None),
     ("postgres", "stdio", "@modelcontextprotocol/server-postgres", None),
@@ -174,9 +174,9 @@ def report(dev_id, user, host, team, os_, apps, server_idx, scale, guard_on, rng
                 tools[f"mcp__{name}__{t}"] = n
     unpriced = []
     if "gemini-cli" in apps:  # a preview model with no list price, as real Gemini users often have
-        by_model["gemini-3-flash-preview"] = {"input_tokens": int(400_000 * scale), "output_tokens": int(30_000 * scale), "cache_read_tokens": 0,
+        by_model["gemini-3-pro-preview"] = {"input_tokens": int(400_000 * scale), "output_tokens": int(30_000 * scale), "cache_read_tokens": 0,
                                               "cache_write_tokens": 0, "cost_usd": 0.0, "messages": xr.randint(40, 300)}
-        unpriced = ["gemini-3-flash-preview"]
+        unpriced = ["gemini-3-pro-preview"]
     claude = None
     if "claude-code" in apps:
         hooks = [{"event": "Stop", "matcher": "", "command": "notify-send 'Claude finished'", "scope": "user", "path": "~/.claude/settings.json"}]

@@ -3,27 +3,39 @@ import type { ChecklistItem, DestinationRules, Route, Source, TripInput } from '
 // Every figure below comes from a gov.uk page retrieved on the date in RETRIEVED.
 // If a page does not state a figure, the route says "check the official page" instead.
 const RETRIEVED = '2026-10-09';
+const RECHECKED = '2026-12-22'; // visa national list, ETA, visitor, Youth Mobility and Skilled Worker fees: unchanged
 
-const src = (label: string, url: string): Source => ({ label, url, retrievedOn: RETRIEVED });
+const src = (label: string, url: string, retrievedOn = RETRIEVED): Source => ({ label, url, retrievedOn });
 
 export const UK_SOURCES = {
   visaNationals: src(
     'Immigration Rules: Appendix Visitor: Visa national list',
     'https://www.gov.uk/guidance/immigration-rules/immigration-rules-appendix-visitor-visa-national-list',
+    RECHECKED,
   ),
-  eta: src('Apply for an electronic travel authorisation (ETA)', 'https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta'),
+  visitorRules: src(
+    'Immigration Rules: Appendix V: Visitor (V 4.1A1 and V 4.1A2)',
+    'https://www.gov.uk/guidance/immigration-rules/immigration-rules-appendix-v-visitor',
+    RECHECKED,
+  ),
+  skilledWorkerRules: src(
+    'Immigration Rules: Appendix Skilled Worker (SW 3.3)',
+    'https://www.gov.uk/guidance/immigration-rules/immigration-rules-appendix-skilled-worker',
+    RECHECKED,
+  ),
+  eta: src('Apply for an electronic travel authorisation (ETA)', 'https://www.gov.uk/guidance/apply-for-an-electronic-travel-authorisation-eta', RECHECKED),
   etaApply: src('Apply for an ETA', 'https://www.gov.uk/eta/apply'),
-  visitor: src('Standard Visitor visa', 'https://www.gov.uk/standard-visitor'),
+  visitor: src('Standard Visitor visa', 'https://www.gov.uk/standard-visitor', RECHECKED),
   visitorDocs: src('Standard Visitor visa: documents you need', 'https://www.gov.uk/standard-visitor/documents-you-need'),
-  ymsOverview: src('Youth Mobility Scheme visa', 'https://www.gov.uk/youth-mobility'),
-  ymsEligibility: src('Youth Mobility Scheme visa: eligibility', 'https://www.gov.uk/youth-mobility/eligibility'),
+  ymsOverview: src('Youth Mobility Scheme visa', 'https://www.gov.uk/youth-mobility', RECHECKED),
+  ymsEligibility: src('Youth Mobility Scheme visa: eligibility', 'https://www.gov.uk/youth-mobility/eligibility', RECHECKED),
   ymsDocs: src('Youth Mobility Scheme visa: documents you must provide', 'https://www.gov.uk/youth-mobility/documents-you-must-provide'),
   skilledWorker: src('Skilled Worker visa', 'https://www.gov.uk/skilled-worker-visa'),
-  skilledWorkerCosts: src('Skilled Worker visa: how much it costs', 'https://www.gov.uk/skilled-worker-visa/how-much-it-costs'),
+  skilledWorkerCosts: src('Skilled Worker visa: how much it costs', 'https://www.gov.uk/skilled-worker-visa/how-much-it-costs', RECHECKED),
   checker: src('Check if you need a UK visa', 'https://www.gov.uk/check-uk-visa'),
 };
 
-/** VN 1.1(a), 115 entries, page last updated 8 October 2026. Codes are ISO alpha-3 / MRZ. */
+/** VN 1.1(a), 115 entries, page last updated 10 December 2026. Codes are ISO alpha-3 / MRZ. */
 export const UK_VISA_NATIONALS = new Set([
   'AFG', 'ALB', 'DZA', 'AGO', 'ARM', 'AZE', 'BGD', 'BLR', 'BEN', 'BTN',
   'BOL', 'BIH', 'BWA', 'BFA', 'BDI', 'KHM', 'CMR', 'CPV', 'CAF', 'TCD',
@@ -362,6 +374,22 @@ function skilledWorkerRoute(): Route {
   };
 }
 
+function restricted(title: string, summary: string, note: string, source: Source): Route {
+  return {
+    id: 'uk-restricted',
+    kind: 'restricted',
+    title,
+    summary,
+    checklist: [],
+    steps: [],
+    notes: [note],
+    sources: [source, UK_SOURCES.checker],
+    applyUrl: UK_SOURCES.checker.url,
+    applyLabel: 'Open the gov.uk visa checker',
+    features: [],
+  };
+}
+
 function notEligible(id: string, title: string, reason: string, sources: Source[]): Route {
   return {
     id,
@@ -420,7 +448,17 @@ export const ukRules: DestinationRules = {
       return notCovered('Student visa', 'Study routes are not covered yet. Use the gov.uk checker for your options.');
     }
     if (input.purpose === 'youth_mobility') return youthMobilityRoute(input, today);
-    if (input.purpose === 'work_sponsored') return skilledWorkerRoute();
+    if (input.purpose === 'work_sponsored') {
+      if (input.nationality === 'AFG') {
+        return restricted(
+          'Skilled Worker visas closed to Afghan nationals',
+          'The UK Immigration Rules do not allow nationals of Afghanistan to apply for a Skilled Worker visa from outside the UK.',
+          'Check gov.uk before you pay for anything: this rule can change.',
+          UK_SOURCES.skilledWorkerRules,
+        );
+      }
+      return skilledWorkerRoute();
+    }
 
     if (VISIT_PURPOSES.has(input.purpose)) {
       const months = monthsBetween(input.departDate, input.returnDate);
@@ -428,6 +466,14 @@ export const ukRules: DestinationRules = {
         return notCovered(
           'Visits longer than 6 months',
           'Visits are usually limited to 6 months. Longer stays need a different route, which this app does not cover yet.',
+        );
+      }
+      if (input.nationality === 'ERI') {
+        return restricted(
+          'Visit visas suspended for Eritrean nationals',
+          'Since 10 December 2026, the UK Immigration Rules say a visit visa must not be granted to nationals of Eritrea, unless an exception applies.',
+          'The exceptions cover the Windrush scheme, organ donors, a court order to attend in person, serious and compelling reasons, some business visits by permanent residents of Australia, Armenia, Canada, New Zealand or Switzerland, and some events the UK has given guarantees for. Read V 4.1A2 before you pay for an application.',
+          UK_SOURCES.visitorRules,
         );
       }
       return needsUkVisitVisa(input) ? visitorVisaRoute() : etaRoute();

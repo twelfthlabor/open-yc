@@ -4,7 +4,7 @@
 import { newClaudeState, parseClaude } from "./claude.ts";
 import { newCodexState, parseCodex } from "./codex.ts";
 import { Store } from "./store.ts";
-import type { AgentKind, UsageReport } from "./types.ts";
+import type { HookAgent, UsageReport } from "./types.ts";
 
 export interface TranscriptFile {
   path: string; // relative path inside the dropped folder, either separator
@@ -15,16 +15,15 @@ export type OfflineUsage = UsageReport & { unverifiedModels: string[]; files: { 
 
 const base = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-export function agentForPath(path: string): AgentKind {
+export function agentForPath(path: string): HookAgent {
   return base(path).startsWith("rollout-") || /(^|[\\/])\.codex[\\/]/.test(path) ? "codex" : "claude-code";
 }
 
-// The local watcher reads <projects>/<project>/*.jsonl and <sessions>/YYYY/MM/DD/rollout-*.jsonl.
-// Subagent transcripts sit one level deeper and Codex archives sit outside sessions/, so the
-// watcher never reads either; they are skipped here too.
+// The local watcher reads <projects>/<project>/*.jsonl, <session>/subagents/*.jsonl next to them, and
+// <sessions>/YYYY/MM/DD/rollout-*.jsonl. It never reads Codex archives, so they are skipped here too.
 export function isSkippedTranscript(path: string): boolean {
   if (!path.endsWith(".jsonl")) return true;
-  if (/(^|[\\/])(subagents|archived_sessions)[\\/]/.test(path)) return true;
+  if (/(^|[\\/])archived_sessions[\\/]/.test(path)) return true;
   const codexTree = /(^|[\\/])(\.codex|sessions[\\/]\d{4})[\\/]/.test(path);
   return codexTree && !base(path).startsWith("rollout-");
 }
@@ -32,7 +31,9 @@ export function isSkippedTranscript(path: string): boolean {
 export function usageFromTranscripts(files: TranscriptFile[], since?: string): OfflineUsage {
   const store = new Store({ introduce: false });
   const counts = { read: 0, skipped: 0, badLines: 0 };
-  for (const f of files) {
+  // Subagents last: spend from a session not seen yet is dropped.
+  const isSub = (f: TranscriptFile) => Number(/[\\/]subagents[\\/]/.test(f.path));
+  for (const f of [...files].sort((a, b) => isSub(a) - isSub(b))) {
     if (isSkippedTranscript(f.path)) {
       counts.skipped++;
       continue;

@@ -2,7 +2,8 @@
 // common silent failure is a reply that stays queued, and every cause of that shows up here.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import type { AgentKind } from "../core/types.ts";
+import { AGENT_LABEL } from "../core/names.ts";
+import type { HookAgent } from "../core/types.ts";
 import { EVENTS, hookTargets, settingsPath, status } from "./install.ts";
 import type { Paths } from "./paths.ts";
 
@@ -20,7 +21,6 @@ interface Scope {
   codexDir?: string;
 }
 
-const LABEL: Record<AgentKind, string> = { "claude-code": "Claude Code", codex: "Codex" };
 // Type stripping, which runs src/ straight from a clone, is on by default from 22.18 and from 23.6.
 function nodeCheck(version = process.versions.node): Check {
   const [major, minor] = version.split(".").map(Number);
@@ -30,8 +30,8 @@ function nodeCheck(version = process.versions.node): Check {
     : { name: "Node", level: "fail", detail: `v${version}; backchannel needs 22.18+ (or 23.6+)`, fix: "Install the current Node LTS from https://nodejs.org" };
 }
 
-function hookCheck(agent: AgentKind, scope: Scope): Check {
-  const name = `${LABEL[agent]} hook`;
+function hookCheck(agent: HookAgent, scope: Scope): Check {
+  const name = `${AGENT_LABEL[agent]} hook`;
   const where = scope.project ? ` --project ${scope.project}` : "";
   const path = settingsPath(agent, scope);
   let events: string[];
@@ -89,6 +89,7 @@ export async function doctor(opts: { paths: Paths; scope: Scope; fetchImpl?: typ
     hookCheck("codex", scope),
     dirCheck("Claude Code transcripts", paths.claudeProjects, "Claude Code"),
     dirCheck("Codex transcripts", paths.codexSessions, "Codex"),
+    dirCheck("OpenCode sessions", paths.opencodeDb, "OpenCode"),
     await serverCheck(paths.home, opts.fetchImpl ?? fetch),
   ];
 }

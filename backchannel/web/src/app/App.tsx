@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AGENT_LABEL } from "../../../src/core/names.ts";
 import { Avatar, Feed } from "../Feed.tsx";
 import { IS_DEMO, liveSource, replaySource, type Post, type SessionInfo, type Source, type Status, type StreamMessage } from "../data.ts";
 import { ago, fmtTokens, fmtUsd } from "../format.ts";
@@ -150,9 +151,9 @@ export function App() {
       </header>
 
       {IS_DEMO ? (
-        <p className="demo-note">
+        <section className="demo-note" aria-label="About this demo">
           This is a replay of a recorded run of real Claude Code and Codex sessions. Replies you type here are not sent anywhere. <a href="/#install">Run it on your own agents</a>.
-        </p>
+        </section>
       ) : null}
 
       <aside className="stations" aria-label="Agents">
@@ -170,7 +171,7 @@ export function App() {
             <Avatar s={s} size={30} />
             <span className="st-name">
               {s.name}
-              <span className="st-agent">{s.agent === "codex" ? "Codex" : "Claude Code"}</span>
+              <span className="st-agent">{AGENT_LABEL[s.agent]}</span>
             </span>
             <span className="st-sub">
               <span className="dot" aria-hidden="true" />
@@ -181,7 +182,7 @@ export function App() {
             </span>
           </button>
         ))}
-        {!sessions.length && status !== "replay" ? <p className="st-empty">No agent sessions in the last 24 hours. Start Claude Code or Codex and it will show up here.</p> : null}
+        {!sessions.length && status !== "replay" ? <p className="st-empty">No agent sessions in the last 24 hours. Start Claude Code, Codex or OpenCode and it will show up here.</p> : null}
         <p className="keys">
           <kbd>[</kbd> <kbd>]</kbd> switch agent · <kbd>/</kbd> reply · <kbd>l</kbd> listen
         </p>
@@ -192,7 +193,7 @@ export function App() {
           <UsageView source={source} />
         ) : (
           <>
-            {current ? <StationHeader s={current} demo={source.demo} /> : null}
+            {current ? <StationHeader s={current} demo={source.demo} /> : <h1 className="visually-hidden">Everyone</h1>}
             <div className="scroll">
               <Feed
                 posts={visible}
@@ -238,11 +239,12 @@ function StationHeader({ s, demo }: { s: SessionInfo; demo: boolean }) {
           {s.name} <span>{s.title ?? s.project}</span>
         </h1>
         <p>
-          {s.agent === "codex" ? "Codex" : "Claude Code"}
+          {AGENT_LABEL[s.agent]}
           {s.model ? ` · ${s.model}` : ""} · {s.cwd}
           {s.branch && s.branch !== "HEAD" ? ` · ${s.branch}` : ""} · last active {ago(s.lastActivity)}
         </p>
-        {!demo && !s.hooked ? <p className="warn">Read only: this session has not reported through the backchannel hook, so replies wait until it does. Run backchannel hooks install, then start a new session.</p> : null}
+        {s.agent === "opencode" ? <p className="warn">Read only: backchannel can follow OpenCode sessions but has no way to send them a reply.</p> : null}
+        {!demo && !s.hooked && s.agent !== "opencode" ? <p className="warn">Read only: this session has not reported through the backchannel hook, so replies wait until it does. Run backchannel hooks install, then start a new session.</p> : null}
       </div>
     </div>
   );
@@ -267,7 +269,9 @@ function Composer({
   const [sending, setSending] = useState(false);
   const [listening, setListening] = useState(false);
   const stop = useRef<(() => void) | null>(null);
-  const target = tuned ?? (to || sessions.find((s) => s.status !== "idle")?.id || sessions[0]?.id || "");
+  const replyable = sessions.filter((s) => s.agent !== "opencode"); // OpenCode sessions are read only
+  const readOnly = !!tuned && !replyable.some((s) => s.id === tuned);
+  const target = readOnly ? "" : (tuned ?? (to || replyable.find((s) => s.status !== "idle")?.id || replyable[0]?.id || ""));
   const targetName = sessions.find((s) => s.id === target)?.name;
 
   const send = async () => {
@@ -315,8 +319,8 @@ function Composer({
       {tuned ? null : (
         <label className="to">
           To
-          <select value={target} onChange={(e) => setTo(e.target.value)} disabled={!sessions.length}>
-            {sessions.map((s) => (
+          <select value={target} onChange={(e) => setTo(e.target.value)} disabled={!replyable.length}>
+            {replyable.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name} · {s.project}
               </option>
@@ -332,7 +336,7 @@ function Composer({
           id="reply"
           rows={1}
           value={text}
-          placeholder={targetName ? `Reply to ${targetName}` : "No agent to reply to yet"}
+          placeholder={targetName ? `Reply to ${targetName}` : readOnly ? "This session is read only" : "No agent to reply to yet"}
           disabled={!target}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {

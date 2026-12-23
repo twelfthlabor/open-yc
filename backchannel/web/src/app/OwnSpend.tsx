@@ -14,7 +14,7 @@ interface Picked {
 // Same file rules as src/core/offline.ts, applied before reading so old or irrelevant files
 // in a large ~/.claude folder are never opened.
 function wanted(p: Picked, sinceMs: number): boolean {
-  return p.path.endsWith(".jsonl") && !/(^|\/)subagents\//.test(p.path) && p.file.lastModified >= sinceMs;
+  return p.path.endsWith(".jsonl") && p.file.lastModified >= sinceMs;
 }
 
 async function fromEntry(entry: FileSystemEntry, out: Picked[]): Promise<void> {
@@ -34,7 +34,7 @@ async function fromEntry(entry: FileSystemEntry, out: Picked[]): Promise<void> {
 
 export interface Own {
   files: TranscriptFile[];
-  skipped: number; // files left unread: not transcripts, subagent transcripts, or older than the window
+  skipped: number; // files left unread: not transcripts, or older than the window
 }
 
 export async function readPicked(picked: Picked[], now = Date.now()): Promise<Own> {

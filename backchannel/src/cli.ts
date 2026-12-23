@@ -10,7 +10,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { Store } from "./core/store.ts";
-import type { AgentKind, UsageRow } from "./core/types.ts";
+import type { HookAgent, UsageRow } from "./core/types.ts";
 import { doctor, formatChecks } from "./server/doctor.ts";
 import { handlerFor, install, settingsPath, stableHook, status, uninstall } from "./server/install.ts";
 import { resolvePaths } from "./server/paths.ts";
@@ -55,7 +55,7 @@ function openBrowser(url: string): void {
   } catch {}
 }
 
-function agents(): AgentKind[] {
+function agents(): HookAgent[] {
   const a = values.agent ?? "all";
   if (a === "all") return ["claude-code", "codex"];
   if (a === "claude-code" || a === "codex") return [a];
@@ -150,11 +150,13 @@ async function main() {
     const watcher = new TranscriptWatcher({
       claudeProjects: paths.claudeProjects,
       codexSessions: paths.codexSessions,
+      opencodeDb: paths.opencodeDb,
       sinceMs: Date.now() - days * 86_400_000,
       onEvents: (events) => events.forEach((e) => store.ingest(e)),
     });
     await watcher.discover();
     await watcher.readAll();
+    watcher.stop();
     const since = new Date(Date.now() - days * 86_400_000).toISOString();
     const report = store.usageReport(since);
     if (values.json) {

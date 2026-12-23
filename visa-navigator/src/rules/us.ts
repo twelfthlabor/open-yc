@@ -1,15 +1,17 @@
 import type { ChecklistItem, DestinationRules, Route, Source, TripInput } from './types';
 
 // Every figure below comes from a primary source retrieved on RETRIEVED: the Code of Federal Regulations (eCFR),
-// the Federal Register, DHS and CBP. travel.state.gov refuses automated requests, so it is linked, not quoted.
-const RETRIEVED = '2026-10-11';
+// the Federal Register and DHS. NOT_RECHECKED marks pages that could not be read again since (CBP and the State
+// Department refuse automated requests). travel.state.gov is linked, not quoted, for the same reason.
+const RETRIEVED = '2026-12-22';
+const NOT_RECHECKED = '2026-10-11';
 
 // Presidential Proclamation 10998 (in force 1 January 2026). Sections 2 and 4 suspend entry; sections 3 and 5
 // suspend visitor (B-1/B-2) visas. Lists as kept in the original project's sourced corrections file.
 const PROCLAMATION_10998: Source = {
   label: 'The White House: Proclamation 10998, Restricting and Limiting the Entry of Foreign Nationals (16 Dec 2025, in force 1 Jan 2026)',
   url: 'https://www.whitehouse.gov/presidential-actions/2025/12/restricting-and-limiting-the-entry-of-foreign-nationals-to-protect-the-security-of-the-united-states/',
-  retrievedOn: '2026-10-10',
+  retrievedOn: RETRIEVED,
 };
 const ENTRY_SUSPENDED = new Set(['AFG', 'MMR', 'TCD', 'COG', 'GNQ', 'ERI', 'HTI', 'IRN', 'LBY', 'SOM', 'SDN', 'YEM', 'BFA', 'LAO', 'MLI', 'NER', 'SLE', 'SSD', 'SYR', 'PSE']);
 const VISITOR_VISA_SUSPENDED = new Set(['BDI', 'CUB', 'TGO', 'VEN', 'AGO', 'ATG', 'BEN', 'CIV', 'DMA', 'GAB', 'GMB', 'MWI', 'MRT', 'NGA', 'SEN', 'TZA', 'TON', 'ZMB', 'ZWE']);
@@ -31,7 +33,7 @@ function restrictedRoute(nationality: string): Route {
   };
 }
 
-const src = (label: string, url: string): Source => ({ label, url, retrievedOn: RETRIEVED });
+const src = (label: string, url: string, retrievedOn = RETRIEVED): Source => ({ label, url, retrievedOn });
 
 export const US_SOURCES = {
   vwp: src('DHS: Visa Waiver Program (designated countries, stays of up to 90 days)', 'https://www.dhs.gov/visa-waiver-program'),
@@ -39,9 +41,10 @@ export const US_SOURCES = {
   vwpAct: src(
     'CBP: Visa Waiver Program Improvement and Terrorist Travel Prevention Act FAQ (travel since 2011, dual nationals, Cuba, e-passports)',
     'https://www.cbp.gov/travel/international-visitors/visa-waiver-program/visa-waiver-program-improvement-and-terrorist-travel-prevention-act-faq',
+    NOT_RECHECKED,
   ),
   estaRule: src('8 CFR 217.5: Electronic System for Travel Authorization', 'https://www.ecfr.gov/current/title-8/chapter-I/subchapter-B/part-217/section-217.5'),
-  esta: src('CBP: Official ESTA application website', 'https://esta.cbp.dhs.gov/'),
+  esta: src('CBP: Official ESTA application website', 'https://esta.cbp.dhs.gov/', NOT_RECHECKED),
   estaFee2026: src(
     'Federal Register 2025-20304: DHS fees required by HR-1, fiscal year 2026 (ESTA $40.27)',
     'https://www.federalregister.gov/documents/2025/11/19/2025-20304/certain-dhs-immigration-fees-required-by-hr-1-fiscal-year-2026-adjustments-for-inflation',
@@ -60,12 +63,16 @@ export const US_SOURCES = {
   interview: src('22 CFR 41.102: Personal appearance and interview', 'https://www.ecfr.gov/current/title-22/chapter-I/subchapter-E/part-41/subpart-I/section-41.102'),
   visitor: src('22 CFR 41.31: Temporary visitors for business or pleasure', 'https://www.ecfr.gov/current/title-22/chapter-I/subchapter-E/part-41/subpart-C/section-41.31'),
   admission: src('8 CFR 214.2(b): Visitors, period of admission', 'https://www.ecfr.gov/current/title-8/chapter-I/subchapter-B/part-214/section-214.2'),
-  passport: src('9 FAM 403.9-3(B): Passport validity for nonimmigrant visas', 'https://fam.state.gov/fam/09FAM/09FAM040309.html'),
-  ceac: src('Department of State: Online Nonimmigrant Visa Application (DS-160)', 'https://ceac.state.gov/genniv/'),
+  passport: src('9 FAM 403.9-3(B): Passport validity for nonimmigrant visas', 'https://fam.state.gov/fam/09FAM/09FAM040309.html', NOT_RECHECKED),
+  ceac: src('Department of State: Online Nonimmigrant Visa Application (DS-160)', 'https://ceac.state.gov/genniv/', NOT_RECHECKED),
+  bond: src(
+    'Federal Register 2026-15726: visa bond program for B-1/B-2 visas (in force 3 Aug 2026)',
+    'https://www.federalregister.gov/documents/2026/08/03/2026-15726/visas-visa-bond-program',
+  ),
 };
 
 /**
- * Visa Waiver Program countries as listed by DHS (page updated 2 May 2025). Codes are ISO alpha-3 / MRZ; D is Germany.
+ * Visa Waiver Program countries as listed by DHS (page updated 28 October 2026). Codes are ISO alpha-3 / MRZ; D is Germany.
  * GBR is British citizens only (the MRZ code for other British nationalities differs). Taiwan needs the ID number in the passport.
  */
 export const US_VWP = new Set([
@@ -102,7 +109,7 @@ const passportItem = (detail: string, source: Source): ChecklistItem => ({
   perTraveller: true,
 });
 
-function estaRoute(today: Date): Route {
+function estaRoute(today: Date, nationality: string): Route {
   return {
     id: 'us-esta',
     kind: 'eta',
@@ -111,7 +118,8 @@ function estaRoute(today: Date): Route {
       'Your passport can visit the United States without a visa for up to 90 days for tourism or business, if you meet the Visa Waiver conditions. You need an approved ESTA before you board.',
     fee: estaFee(today),
     maxStay: 'Up to 90 days per visit',
-    applyWindow: 'Valid for 2 years, or until your passport expires if sooner. Apply before you board.',
+    // DHS cut Brunei's ESTA to one year (footnote on the Visa Waiver Program page).
+    applyWindow: `Valid for ${nationality === 'BRN' ? '1 year' : '2 years'}, or until your passport expires if sooner. Apply before you board.`,
     applyUrl: US_SOURCES.esta.url,
     applyLabel: 'Apply on the official ESTA site',
     appointment: 'none',
@@ -175,6 +183,7 @@ function visitorVisaRoute(input: TripInput, today: Date, longStay: boolean): Rou
     fee: '$185 per person',
     extraCosts: [
       'Visa issuance (reciprocity) fee for some nationalities, paid when the visa is issued',
+      'If your nationality is on the State Department’s bond list: a bond of $10,000, $15,000 or $20,000, set at the interview',
       ...(expedite ? ['Optional: $750 to expedite the interview appointment (until 31 December 2026)'] : []),
     ],
     decisionTime: 'Usually decided at or after the interview; wait times vary by embassy',
@@ -249,9 +258,10 @@ function visitorVisaRoute(input: TripInput, today: Date, longStay: boolean): Rou
     notes: [
       'A visa lets you travel to a port of entry; the officer at the border decides how long you may stay.',
       'You cannot study or work on a visitor visa.',
+      'Visa bonds: nationals of listed countries (50 as of April 2026) can be asked to post a bond before the visa is issued. You must then arrive and leave by commercial flight, and leave on time, or you can lose it. This app cannot read the list, so check “Countries subject to visa bonds” on travel.state.gov before you apply.',
       ...(input.nationality === 'MEX' ? ['Mexican citizens may apply for a Border Crossing Card instead; it has the same $185 fee.'] : []),
     ],
-    sources: [US_SOURCES.fees, US_SOURCES.ds160, US_SOURCES.interview, US_SOURCES.visitor, US_SOURCES.admission, US_SOURCES.passport, ...(expedite ? [US_SOURCES.expedite] : [])],
+    sources: [US_SOURCES.fees, US_SOURCES.ds160, US_SOURCES.interview, US_SOURCES.visitor, US_SOURCES.admission, US_SOURCES.passport, US_SOURCES.bond, ...(expedite ? [US_SOURCES.expedite] : [])],
     features: ['travellers', 'documents', 'form', 'itinerary', 'cover_letter', 'appointment', 'notifications', 'review'],
   };
 }
@@ -304,7 +314,7 @@ export const usRules: DestinationRules = {
     const longStay = days !== undefined && days > 90;
     const vwp = US_VWP.has(input.nationality) && input.passportType === 'national' && (input.nationality !== 'TWN' || input.taiwanIdOnPassport === true);
     // Transit through the US is allowed under the Visa Waiver Program; a long visit is not.
-    if (vwp && (!longStay || input.purpose === 'transit')) return estaRoute(today);
+    if (vwp && (!longStay || input.purpose === 'transit')) return estaRoute(today, input.nationality);
     if (input.purpose === 'transit') {
       return notCovered('Transit visa (C)', 'Passing through the United States without a Visa Waiver passport needs a transit visa, which this app does not cover yet.');
     }

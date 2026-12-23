@@ -53,7 +53,6 @@ export function Feed({
   follow?: boolean;
   empty?: React.ReactNode;
 }) {
-  const end = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
   useEffect(() => {
@@ -114,7 +113,6 @@ export function Feed({
           </li>
         );
       })}
-      <div ref={end} />
     </ol>
   );
 }

@@ -29,7 +29,7 @@ import unicodedata
 import urllib.request
 from pathlib import Path
 
-from .mcp import MCPServer, load_jsonc
+from .mcp import MCPServer, load_jsonc, plugin_root, plugin_server_map, tool_server_name
 from .risk import SEVERITY_ORDER
 from .secrets import scrub
 
@@ -275,6 +275,12 @@ def raw_server_config(server: MCPServer) -> dict | None:
         maps.append(((doc["projects"].get(server.project) or {}).get("mcpServers")))
     maps += [doc.get("mcpServers"), doc.get("servers"), doc.get("mcp_servers"), doc.get("context_servers"),
              (doc.get("mcp") or {}).get("servers") if isinstance(doc.get("mcp"), dict) else None]
+    if server.scope == "plugin":
+        root = str(plugin_root(Path(server.config_path)))
+        doc = json.loads(json.dumps(doc).replace("${CLAUDE_PLUGIN_ROOT}", json.dumps(root)[1:-1]))
+        # the longest match wins, so "my_db" is not mistaken for "db"
+        named = sorted(plugin_server_map(doc).items(), key=lambda kv: len(kv[0]))
+        maps = [{server.name: v for k, v in named if server.name.endswith("_" + tool_server_name(k))}]
     cfg = next((m[server.name] for m in maps if isinstance(m, dict) and isinstance(m.get(server.name), dict)), None)
     if cfg is None:
         return None

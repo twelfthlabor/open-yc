@@ -1,5 +1,5 @@
 import { ArrowRight, CheckCircle2, Circle } from 'lucide-react';
-import { SectionHeader, SourceLink } from '@/components/app/bits';
+import { SectionHeader, SourceLink, StaleSources } from '@/components/app/bits';
 import { Button } from '@/components/ui/button';
 import { formatDate } from '@/drafts/templates';
 import { addMonths } from '@/verify/checks';
@@ -93,6 +93,7 @@ export function Overview({ trip, route, jump }: PanelProps) {
         </ul>
       )}
       <div className="grid gap-1">
+        <StaleSources sources={route.sources} />
         {route.sources.map((s) => (
           <SourceLink key={s.url} source={s} />
         ))}

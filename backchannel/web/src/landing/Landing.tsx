@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { AGENT_LABEL } from "../../../src/core/names.ts";
 import { Feed } from "../Feed.tsx";
 import { loadRecording, replaySource, type Post, type Recording, type SessionInfo, type StreamMessage } from "../data.ts";
 
@@ -75,7 +76,7 @@ export function Landing() {
           <Trace beat={state.beat} urgent={!!last?.urgent} />
           <h1>One group chat to hear and steer your coding agents.</h1>
           <p className="lede">
-            Every Claude Code and Codex session on your machine reports into one channel. Blockers jump the line, you can listen instead of reading terminals, and a reply reaches the agent at its next
+            Every Claude Code, Codex and OpenCode session on your machine reports into one channel. Blockers jump the line, you can listen instead of reading terminals, and a reply reaches Claude Code or Codex at its next
             step.
           </p>
           <nav aria-label="Sections">
@@ -117,12 +118,12 @@ export function Landing() {
                   <span key={s.id} className="chip">
                     <i style={{ background: s.color }} />
                     {s.name}
-                    <small>{s.agent === "codex" ? "Codex" : "Claude Code"}</small>
+                    <small>{AGENT_LABEL[s.agent]}</small>
                   </span>
                 ))}
               </span>
             </div>
-            <div className="radio-feed">
+            <div className="radio-feed" tabIndex={0} role="region" aria-label="Recorded channel">
               <Feed posts={state.posts} sessions={state.sessions} empty="Tuning in…" />
             </div>
           </div>
@@ -182,7 +183,7 @@ export function Landing() {
         <section id="privacy" aria-labelledby="privacy-h">
           <h2 id="privacy-h">Privacy</h2>
           <p>
-            Nothing leaves your machine. backchannel reads the transcripts Claude Code and Codex already keep, and needs no account and no API key. The server listens on 127.0.0.1 only, and every request
+            Nothing leaves your machine. backchannel reads the transcripts Claude Code, Codex and OpenCode already keep, and needs no account and no API key. The server listens on 127.0.0.1 only, and every request
             needs a random token from a file only you can read, so other websites open in your browser cannot read the channel or send your agents instructions.
           </p>
           <p>
@@ -201,7 +202,7 @@ export function Landing() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col" />
+                  <td />
                   <th scope="col">Agent FM</th>
                   <th scope="col">backchannel</th>
                 </tr>
@@ -210,7 +211,7 @@ export function Landing() {
                 <tr>
                   <th scope="row">Agents</th>
                   <td>Claude Code, Codex, OpenCode</td>
-                  <td>Claude Code, Codex</td>
+                  <td>Claude Code and Codex; OpenCode read only</td>
                 </tr>
                 <tr>
                   <th scope="row">Runs on</th>
@@ -249,8 +250,8 @@ export function Landing() {
 
         <section id="install" aria-labelledby="install-h">
           <h2 id="install-h">Install</h2>
-          <p>Needs Node 22.18 or later and Claude Code or Codex on the same machine.</p>
-          <pre>
+          <p>Needs Node 22.18 or later, with Claude Code, Codex or OpenCode on the same machine.</p>
+          <pre tabIndex={0}>
             <code>{`git clone https://github.com/twelfthlabor/open-yc
 cd open-yc/backchannel
 npm install

@@ -220,6 +220,7 @@ export class Store {
   reply(sessionId: string, text: string): Post {
     const s = this.sessions.get(sessionId);
     if (!s) throw new Error("unknown session");
+    if (s.agent === "opencode") throw Object.assign(new Error("OpenCode sessions are read only: backchannel has no OpenCode hook to deliver a reply"), { status: 409 });
     const clean = text.replace(/\s+$/g, "").slice(0, 4000);
     if (!clean.trim()) throw new Error("empty reply");
     const p: Post = {

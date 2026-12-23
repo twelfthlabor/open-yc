@@ -106,9 +106,13 @@ def test_check_rejects_bad_input(server, body):
     assert _req(server + "/api/check", "POST", body)[0] == 422
 
 
-def test_check_and_ask_reject_bad_json_and_huge_bodies(server):
+def test_check_and_ask_reject_bad_json_and_huge_bodies(server, capfd):
     assert _req(server + "/api/check", "POST", raw=b"{nope")[0] == 400
     assert _req(server + "/api/ask", "POST", raw=b"x" * (70 * 1024))[0] == 413
+    # Still uploading when refused: the client must see the answer, not a dropped connection.
+    for _ in range(10):
+        assert _req(server + "/api/ask", "POST", raw=b"x" * (3 * 1024 * 1024))[0] == 413
+    assert "Traceback" not in capfd.readouterr().err
 
 
 def test_ask_parses_and_runs_over_the_fleet(server):

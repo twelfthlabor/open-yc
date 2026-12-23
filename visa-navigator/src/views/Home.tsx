@@ -3,10 +3,7 @@ import { ProgressRing, StatusPill } from '@/components/app/bits';
 import { Flag } from '@/components/app/Flag';
 import { AnimatedShinyText } from '@/components/ui/animated-shiny-text';
 import { BlurFade } from '@/components/ui/blur-fade';
-import { BorderBeam } from '@/components/ui/border-beam';
-import { Button } from '@/components/ui/button';
 import { Marquee } from '@/components/ui/marquee';
-import { MagicCard } from '@/components/ui/magic-card';
 import { NumberTicker } from '@/components/ui/number-ticker';
 import { ShimmerButton } from '@/components/ui/shimmer-button';
 import { countryName } from '@/data/countries';
@@ -43,8 +40,7 @@ export function Home({ onNew, onOpen }: { onNew: (destination?: string) => void;
             </AnimatedShinyText>
           </div>
           <h1 className="font-heading text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-5xl">
-            Your visa, handled{' '}
-            <span className="bg-gradient-to-r from-primary via-sky-500 to-violet-500 bg-clip-text text-transparent">calmly</span>.
+            Your visa, handled calmly.
           </h1>
           <p className="mt-4 max-w-xl text-lg text-pretty text-muted-foreground">
             Tell us your passport and destination. Visa Navigator works out what you need, checks every document against the official requirement, prepares every form answer, and
@@ -134,52 +130,48 @@ export function Home({ onNew, onOpen }: { onNew: (destination?: string) => void;
         <div>
           <h2 className="font-heading text-2xl font-semibold tracking-tight">Destinations</h2>
           <p className="mt-1 text-muted-foreground">
-            Every package is free. France and the Netherlands get the paperwork packet (answers, cover letter, itinerary and checklist); you make the booking on the official system. Apply together with family or friends in one application.
+            Free for every destination; government fees go straight to the official authority. For France and the Netherlands you make the booking yourself on the official system.
           </p>
         </div>
-        <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {DESTINATIONS.map((d, i) => (
-            <BlurFade key={d.code} delay={0.05 * i}>
-              <MagicCard className="relative h-full overflow-hidden rounded-3xl" gradientFrom="var(--primary)" gradientTo="var(--success)" gradientColor="color-mix(in oklab, var(--primary) 18%, transparent)">
-                {d.popular && <BorderBeam size={160} duration={10} colorFrom="var(--primary)" colorTo="#38bdf8" />}
-                <div className="grid h-full gap-5 p-6">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <Flag code={d.code} className="h-9" />
-                      <div>
-                        <div className="font-heading text-xl font-semibold">{d.name}</div>
-                        <div className="text-sm text-muted-foreground">{d.tag}</div>
-                      </div>
-                    </div>
-                    <div className="flex flex-col items-end gap-1">
-                      <StatusPill status={serviceLabel(d.code) === 'Full service' ? 'accent' : 'neutral'}>{serviceLabel(d.code)}</StatusPill>
-                      {d.popular && <StatusPill status="pass">Most popular</StatusPill>}
-                    </div>
-                  </div>
-                  <div>
-                    <span className="font-heading text-4xl font-semibold">Free</span>
-                    <span className="ml-2 text-sm text-muted-foreground">per person</span>
-                    <div className="text-xs text-muted-foreground">Embassy or government fees are paid separately to the official authority.</div>
-                  </div>
-                  <ul className="grid gap-2.5">
-                    {features.map((p) => (
-                      <li key={p.text} className="flex items-center gap-2.5 text-sm">
-                        <span className="grid size-7 place-items-center rounded-lg bg-primary/10 text-primary">
-                          <p.icon className="size-4" />
-                        </span>
-                        {p.text}
-                      </li>
-                    ))}
-                  </ul>
-                  <Button size="lg" className="mt-auto h-11 rounded-xl text-base" onClick={() => onNew(d.code)}>
-                    Apply for {d.name}
-                    <ArrowRight />
-                  </Button>
-                </div>
-              </MagicCard>
+            <BlurFade key={d.code} delay={0.04 * i}>
+              <button
+                type="button"
+                aria-label={`Apply for ${d.name}`}
+                onClick={() => onNew(d.code)}
+                className="glass group flex h-full w-full items-center gap-4 rounded-2xl p-5 text-left transition-transform hover:-translate-y-0.5 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+              >
+                <Flag code={d.code} className="h-9 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block font-heading text-lg font-semibold">{d.name}</span>
+                  <span className="block text-sm text-muted-foreground">{d.tag}</span>
+                  {serviceLabel(d.code) !== 'Full service' && (
+                    <StatusPill status="neutral" className="mt-1.5">
+                      {serviceLabel(d.code)}
+                    </StatusPill>
+                  )}
+                </span>
+                <ArrowRight className="size-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
+              </button>
             </BlurFade>
           ))}
         </div>
+        <p className="text-sm text-muted-foreground">Going somewhere else in the Schengen area? All 29 countries are supported: start an application and search for yours.</p>
+      </section>
+
+      <section className="grid gap-5">
+        <h2 className="font-heading text-2xl font-semibold tracking-tight">What an application includes</h2>
+        <ul className="grid gap-x-8 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
+          {features.map((p) => (
+            <li key={p.text} className="flex items-center gap-3 text-sm">
+              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+                <p.icon className="size-4" />
+              </span>
+              {p.text}
+            </li>
+          ))}
+        </ul>
       </section>
     </div>
   );

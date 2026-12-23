@@ -14,6 +14,8 @@ A free, private visa assistant that does what a full-service tourist-visa packag
 - **Expert review**: a fixed rubric checks passports, documents, form answers, itinerary and dates, the cover letter and the appointment. An optional AI pass adds comments. You can then download a review packet (one HTML file; passport numbers and contact details are masked unless you switch that off; no images) for a person you choose, and record their notes. There is no score and no prediction of the decision.
 - **Review and export**: self-review checklist, copy sheet and a printable PDF packet.
 
+You see the answer (which visa, what it costs, what you need) before you are asked for anything. The app asks for a passphrase when there is an application to save.
+
 Your applications, passports and uploaded files are encrypted on your device (passphrase of at least 12 characters → PBKDF2-SHA256, 600,000 iterations → AES-GCM in IndexedDB; vaults made with the earlier 310,000 iterations are re-encrypted on the next unlock). A few things are kept outside the vault; see [Privacy limits](#privacy-limits). The autofill only types on the official portal, and never solves security codes, signs in, ticks declarations or pays for you. The app never invents facts or documents. You book appointments yourself; the app opens the official page and reminds you to check for slots.
 
 Autofill needs Google Chrome (set `CHROME_PATH` if it is not in the default place). Portal sign-ins are kept in `data/browser-profile`.
@@ -74,7 +76,7 @@ Reminder trips the e2e runs create are removed from `data/reminders.json` at the
 | United States | ESTA (Visa Waiver Program), B-1/B-2 visitor visa with DS-160 answers and interview booking steps, entry restrictions under Proclamation 10998 | eCFR (8 CFR, 22 CFR), Federal Register, DHS/CBP, White House |
 | Anything else | "Not covered yet": no invented requirements | — |
 
-Every checklist item links to its source with the date it was checked; items older than 30 days are flagged.
+Every checklist item links to its source with the date it was checked; a page warns once when any of its sources is older than 30 days.
 
 ## Limitations
 

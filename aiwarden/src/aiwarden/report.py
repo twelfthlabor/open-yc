@@ -14,7 +14,7 @@ from . import __version__
 from .apps import ProcInfo, app_label, discover_apps, discover_browser_extensions, discover_claude_config
 from .config import config_path, load_config, resolve_team
 from .env import Env
-from .mcp import discover_mcp_servers
+from .mcp import discover_mcp_servers, tool_server_name
 from .pricing import load_prices
 from .risk import SEVERITY_ORDER, assess
 from .usage import collect_usage
@@ -99,7 +99,7 @@ def build_graph(device: dict, apps, servers, extensions, claude, usage, findings
         g.node(s.id, "mcp", s.name, transport=s.transport, scope=s.scope, client=s.client, disabled=s.disabled,
                secrets=len(s.secrets))
         # Transcripts name MCP tools mcp__<server>__<tool>; attribute calls to that app's server of the same name.
-        calls = sum(mcp_calls.get(s.name, {}).values()) if app_id == "claude-code" else 0
+        calls = sum(mcp_calls.get(tool_server_name(s.name), {}).values()) if app_id == "claude-code" else 0
         g.edge(app, s.id, "configures", scope=s.scope, calls=calls)
         if s.package:
             g.node(f"pkg:{s.package}", "package", s.package)

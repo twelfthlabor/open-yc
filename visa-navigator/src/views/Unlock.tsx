@@ -1,4 +1,4 @@
-import { KeyRound, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, KeyRound, ShieldCheck } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { Brand, ThemeToggle } from '@/components/app/Shell';
 import { BlurFade } from '@/components/ui/blur-fade';
@@ -9,7 +9,8 @@ import { Label } from '@/components/ui/label';
 import { MIN_PASSPHRASE, newPassphraseError, WrongPassphraseError } from '@/crypto/vault';
 import { useVault } from '@/state/VaultContext';
 
-export function Unlock() {
+/** Opens an existing vault, or makes one. A new visitor only gets here once there is something to save. */
+export function Unlock({ onCreated, onBack }: { onCreated?: () => void; onBack?: () => void }) {
   const vault = useVault();
   const isNew = vault.status === 'new';
   const [pass, setPass] = useState('');
@@ -27,8 +28,10 @@ export function Unlock() {
     }
     setBusy(true);
     try {
-      if (isNew) await vault.create(pass);
-      else await vault.unlock(pass);
+      if (isNew) {
+        await vault.create(pass);
+        onCreated?.();
+      } else await vault.unlock(pass);
     } catch (err) {
       setError(err instanceof WrongPassphraseError ? err.message : 'Could not open the vault.');
     } finally {
@@ -44,15 +47,21 @@ export function Unlock() {
       </div>
       <div className="grid flex-1 place-items-center pb-16">
         <BlurFade className="w-full max-w-md">
+          {onBack && (
+            <Button type="button" variant="ghost" size="sm" className="mb-3" onClick={onBack}>
+              <ArrowLeft />
+              Back to your answer
+            </Button>
+          )}
           <form onSubmit={submit} className="glass relative overflow-hidden rounded-3xl p-7">
             <BorderBeam size={120} duration={9} colorFrom="var(--primary)" colorTo="var(--success)" />
             <div className="mb-5 grid size-12 place-items-center rounded-2xl bg-primary/12 text-primary">
               {isNew ? <ShieldCheck /> : <KeyRound />}
             </div>
-            <h1 className="font-heading text-2xl font-semibold tracking-tight">{isNew ? 'Create your private vault' : 'Welcome back'}</h1>
+            <h1 className="font-heading text-2xl font-semibold tracking-tight">{isNew ? 'Save this in a private vault' : 'Welcome back'}</h1>
             <p className="mt-1.5 text-sm text-muted-foreground">
               {isNew
-                ? 'Passports, documents and answers are encrypted on this device with a passphrase only you know.'
+                ? 'Your application, passports and documents are encrypted on this device with a passphrase only you know.'
                 : 'Enter your passphrase to unlock your applications.'}
             </p>
             <div className="mt-6 grid gap-4">

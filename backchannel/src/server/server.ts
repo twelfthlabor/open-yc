@@ -12,7 +12,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from "node
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { extname, join, normalize, resolve, sep } from "node:path";
 import { Store } from "../core/store.ts";
-import type { AgentKind, Post, StreamMessage } from "../core/types.ts";
+import type { HookAgent, Post, StreamMessage } from "../core/types.ts";
 import type { Paths } from "./paths.ts";
 import { TranscriptWatcher } from "./watch.ts";
 
@@ -101,6 +101,7 @@ export async function serve(opts: ServeOptions): Promise<Running> {
   watcher = new TranscriptWatcher({
     claudeProjects: paths.claudeProjects,
     codexSessions: paths.codexSessions,
+    opencodeDb: paths.opencodeDb,
     sinceMs: Date.now() - (opts.sinceHours ?? 24) * 3_600_000,
     pollMs: opts.pollMs,
     onEvents: (events) => {
@@ -146,7 +147,7 @@ export async function serve(opts: ServeOptions): Promise<Running> {
     const path = url.pathname;
     if (req.method === "POST" && path === "/api/hook") {
       const body = await readJson(req);
-      const agent: AgentKind = body.agent === "codex" ? "codex" : "claude-code";
+      const agent: HookAgent = body.agent === "codex" ? "codex" : "claude-code";
       const deliver = store.hook(agent, body.event ?? {});
       // The hook's transcript may have grown; read it before the next poll so posts stay in order.
       void watcher.readAll();

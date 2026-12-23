@@ -16,8 +16,7 @@ const FEATURED = ['SWE', 'GBR', 'USA', 'FRA', 'NLD', 'HRV'];
 import { needsBiometricQuestion } from '@/rules/schengen';
 import { isSchengenDestination } from '@/rules/schengen-states';
 import { PURPOSE_LABELS, type Purpose, type TripInput } from '@/rules/types';
-import { useVault } from '@/state/VaultContext';
-import { newTrip } from '@/store/model';
+import { newTrip, type Trip } from '@/store/model';
 import { RouteSummary } from './RouteSummary';
 
 const STEPS = ['Destination', 'Passport', 'Trip', 'Travellers', 'Your route'];
@@ -62,23 +61,32 @@ function YesNo({ label, value, onChange }: { label: string; value: boolean | und
   );
 }
 
-export function NewTrip({ initialDestination, onCancel, onCreated }: { initialDestination?: string; onCancel: () => void; onCreated: (id: string) => void }) {
-  const vault = useVault();
-  const [step, setStep] = useState(0);
+interface Props {
+  initialDestination?: string;
+  /** An application worked out earlier but not saved: reopens on its answer. */
+  draft?: Trip;
+  onCancel: () => void;
+  onStart: (trip: Trip) => void;
+}
+
+export function NewTrip({ initialDestination, draft, onCancel, onStart }: Props) {
+  const [step, setStep] = useState(draft ? 4 : 0);
   const [dir, setDir] = useState(1);
-  const [input, setInput] = useState<TripInput>({ nationality: '', destination: initialDestination ?? '', purpose: 'tourism', passportType: 'national' });
-  const [names, setNames] = useState<string[]>(['']);
+  const [input, setInput] = useState<TripInput>(draft?.input ?? { nationality: '', destination: initialDestination ?? '', purpose: 'tourism', passportType: 'national' });
+  const [names, setNames] = useState<string[]>(draft?.travellers.map((t) => t.label) ?? ['']);
   const set = (patch: Partial<TripInput>) => setInput((i) => ({ ...i, ...patch }));
 
   const route = useMemo(() => (step === 4 ? resolveRoute(input) : null), [step, input]);
   const askBiometric = isSchengenDestination(input.destination) && needsBiometricQuestion(input.nationality);
   const datesValid = !input.departDate || !input.returnDate || input.returnDate >= input.departDate;
+  // en-CA prints a local date as YYYY-MM-DD, the form the date fields use.
+  const datePassed = Boolean(input.departDate) && input.departDate! < new Date().toLocaleDateString('en-CA');
   const isVisit = ['tourism', 'business', 'family', 'transit'].includes(input.purpose);
 
   const canNext = [
     Boolean(input.destination),
     Boolean(input.nationality) && (input.nationality !== 'TWN' || input.taiwanIdOnPassport !== undefined) && (!askBiometric || input.biometricPassport !== undefined),
-    Boolean(input.departDate) && datesValid && (input.purpose !== 'youth_mobility' || (Boolean(input.birthDate) && input.hasDependentChildren !== undefined)),
+    Boolean(input.departDate) && datesValid && !datePassed && (input.purpose !== 'youth_mobility' || (Boolean(input.birthDate) && input.hasDependentChildren !== undefined)),
     names.length > 0,
     true,
   ][step];
@@ -90,9 +98,7 @@ export function NewTrip({ initialDestination, onCancel, onCreated }: { initialDe
 
   const create = () => {
     const labels = names.map((n, i) => n.trim() || `Traveller ${i + 1}`);
-    const trip = newTrip(input, labels);
-    vault.addTrip(trip);
-    onCreated(trip.id);
+    onStart(newTrip(input, labels));
   };
 
   return (
@@ -197,6 +203,7 @@ export function NewTrip({ initialDestination, onCancel, onCreated }: { initialDe
                     <Input id="return" type="date" className="h-11 rounded-xl" value={input.returnDate ?? ''} onChange={(e) => set({ returnDate: e.target.value || undefined })} />
                   </div>
                 </div>
+                {datePassed && <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">That {isVisit ? 'arrival' : 'start'} date has already passed.</p>}
                 {!datesValid && <p className="rounded-xl bg-destructive/10 px-3 py-2 text-sm text-destructive">The end date is before the start date.</p>}
                 {input.purpose === 'youth_mobility' && (
                   <>

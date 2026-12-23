@@ -1,5 +1,5 @@
 import { ArrowUpRight, ChevronDown } from 'lucide-react';
-import { SourceLink, StatusPill } from '@/components/app/bits';
+import { SourceLink, StaleSources, StatusPill } from '@/components/app/bits';
 import { Button } from '@/components/ui/button';
 import type { Route } from '@/rules/types';
 
@@ -64,6 +64,7 @@ export function RouteSummary({ route, compact = false, headless = false }: { rou
       )}
       {!compact && route.sources.length > 0 && (
         <div className="grid gap-1 pt-1">
+          <StaleSources sources={route.sources} />
           {route.sources.map((s) => (
             <SourceLink key={s.url} source={s} />
           ))}

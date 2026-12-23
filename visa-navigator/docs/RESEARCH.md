@@ -44,6 +44,12 @@ Not yet scanned: Atlys, iVisa, VisaHQ. Next step: record pricing and where licen
 ### EU entry systems
 - EES (Entry/Exit System) is fully operational since 10 April 2026, with uneven performance at border crossings.
 - ETIAS has no confirmed launch date. The Q4 2026 target was dropped by July 2026, and 2027 is now the likely start, pending a revised timeline expected in September 2026. Re-check before building any ETIAS feature.
+- Rechecked 22 December 2026: ETIAS is still not running. Press reports of a Commission document give April to June 2027; the primary document was not read.
+- Rechecked 22 December 2026 against the official pages: Schengen fees and time limits, the Croatian, Swedish and Dutch figures, the US visitor visa fee, interview ages, ESTA fee and the lists in Proclamation 10998. No change found. France-Visas, CBP and travel.state.gov refuse automated requests, so their links keep the older date.
+- US visa bonds: a permanent rule took effect on 3 August 2026 (Federal Register 2026-15726). Consular officers can require B-1/B-2 applicants from listed countries to post $10,000, $15,000 or $20,000. A DHS notice of 11 December 2026 counts 50 countries from 2 April 2026. The list itself is on travel.state.gov and was not read, so the app tells every B visa applicant to check it and names no country.
+- DHS cut the ESTA for Brunei to one year (footnote on its Visa Waiver Program page).
+- Sweden no longer recognises ordinary Russian passports without a chip, from 1 October 2026 (Swedish Migration Agency).
+- UK, from 10 December 2026: visit visas must not be granted to nationals of Eritrea, with exceptions (Appendix V: Visitor, V 4.1A1 and V 4.1A2). Nationals of Afghanistan cannot apply for a Skilled Worker visa from abroad (Appendix Skilled Worker, SW 3.3).
 
 ## 4. Open questions
 - Which passport and destination corridor can the team reach 5 to 10 real applicants in? (Validation gate.)

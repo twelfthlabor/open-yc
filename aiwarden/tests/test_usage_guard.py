@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from aiwarden.guard import run_hook
 from aiwarden.hooks import install_hook, uninstall_hook
 from aiwarden.usage import collect_usage
@@ -78,6 +80,24 @@ def test_codex_usage(fake_home):
     assert (cx["input_tokens"], cx["output_tokens"], cx["cache_read_tokens"]) == (900, 60, 300)
     assert u["by_model"]["gpt-5-codex"]["input_tokens"] == 900
     assert any(e["rule"] == "GRD020" and e["app"] == "codex" for e in u["risky_events"])
+
+
+def test_codex_session_is_split_by_day_and_model(fake_home):
+    def total(ts, inp, out):
+        return {"timestamp": ts, "type": "event_msg", "payload": {"type": "token_count", "info": {
+            "total_token_usage": {"input_tokens": inp, "cached_input_tokens": 0, "output_tokens": out}}}}
+    def model(m):
+        return {"timestamp": "2026-10-21T00:00:00Z", "type": "turn_context", "payload": {"model": m, "cwd": "/w"}}
+    lines = [{"type": "session_meta", "payload": {"id": "cx-2"}}, model("gpt-6.2-sol"),
+             total("2026-10-21T23:59:00Z", 200_000, 0), total("2026-10-21T23:59:01Z", 200_000, 0),  # repeated
+             model("gpt-6-luna"), total("2026-10-22T00:01:00Z", 400_000, 0)]
+    _w(fake_home.home / ".codex" / "sessions" / "x.jsonl", "\n".join(json.dumps(l) for l in lines))
+    u = collect_usage(fake_home)
+    assert {d: v["input_tokens"] for d, v in u["by_day"].items()} == {"2026-10-21": 200_000, "2026-10-22": 200_000}
+    # two short requests, so neither pays the long-prompt rate that 400,000 tokens in one request would
+    assert u["by_model"]["gpt-6.2-sol"]["cost_usd"] == pytest.approx(0.4)
+    assert u["by_model"]["gpt-6-luna"]["cost_usd"] == pytest.approx(0.02)
+    assert collect_usage(fake_home, since="2026-10-22")["by_app"]["codex"]["input_tokens"] == 200_000
 
 
 def test_days_filter(fake_home):

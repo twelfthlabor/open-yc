@@ -3,10 +3,11 @@
   "version": "0.1.0",
   "license": "MIT",
   "type": "module",
-  "description": "One group chat to hear and steer your Claude Code and Codex agents.",
+  "description": "One group chat to hear and steer your Claude Code, Codex and OpenCode agents.",
   "keywords": [
     "claude-code",
     "codex",
+    "opencode",
     "coding-agents",
     "hooks",
     "token-usage"
