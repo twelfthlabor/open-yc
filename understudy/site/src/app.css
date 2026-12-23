@@ -1,0 +1,19 @@
+.hosted {
+  margin: 0;
+  padding: 9px 20px;
+  background: #101a4a;
+  color: #dfe6ff;
+  font-size: 13.5px;
+}
+
+.hosted a {
+  color: #fff;
+  text-underline-offset: 3px;
+}
+
+/* The strip above takes some of the height the side list would otherwise fill. */
+@media (min-width: 861px) {
+  .shell .rail {
+    height: calc(100vh - 39px);
+  }
+}

@@ -197,6 +197,41 @@ textarea {
   margin-top: auto;
 }
 
+/* ---------- send a request ---------- */
+
+.send {
+  display: grid;
+  gap: 8px;
+  max-width: 760px;
+  margin-bottom: 20px;
+}
+
+.send-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.send-line input,
+.send textarea {
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+.send textarea {
+  resize: vertical;
+}
+
+@media (max-width: 560px) {
+  .send-line {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .send-line button {
+    grid-column: 1 / -1;
+  }
+}
+
 /* ---------- main ---------- */
 
 main {

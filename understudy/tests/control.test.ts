@@ -45,7 +45,23 @@ describe("snapshots and diffs", () => {
   });
 });
 
+describe("the hub", () => {
+  it("opens every simulator, whatever its name", async () => {
+    const sims = (await api("GET", "/api/sims")).body as { name: string }[];
+    expect(sims).toHaveLength(23);
+    for (const { name } of sims) expect([name, (await api("GET", `/api/sims/${name}/state`)).status]).toEqual([name, 200]);
+  });
+});
+
 describe("acting from a vendor view", () => {
+  it("sends a raw request the way an SDK would, parsed by the vendor", async () => {
+    await api("POST", "/api/sims/stripe/reset", { scenario: "empty" });
+    const made = await api("POST", "/api/sims/stripe/act", { method: "POST", path: "/v1/customers", headers: { authorization: "Bearer sk_test_x", "content-type": "application/x-www-form-urlencoded" }, raw: "email=raw@example.com&metadata[plan]=gold" });
+    expect(made.body).toMatchObject({ object: "customer", email: "raw@example.com", metadata: { plan: "gold" } });
+    const bad = await api("POST", "/api/sims/notion/act", { method: "POST", path: "/v1/pages", headers: { "content-type": "application/json" }, raw: "{not json" });
+    expect(bad.status).toBe(400);
+  });
+
   it("runs a person's action through the simulator, logged like any call", async () => {
     await api("POST", "/api/sims/slack/reset", { scenario: "harbor" });
     const users = (await api("GET", "/api/sims/slack/state?table=users")).body as Record<string, { id: string; name: string }>;

@@ -2,7 +2,7 @@
 // call into the same control plane the HTTP API uses, so agents and tests see one behavior.
 import { createInterface } from "node:readline";
 import type { Json, Sim } from "./core/sim.ts";
-import { control, summary } from "./server.ts";
+import { control, summary } from "./core/control.ts";
 
 interface Tool {
   name: string;

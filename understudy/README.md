@@ -34,6 +34,12 @@ Each simulator starts in a scenario with realistic data: a coffee subscription s
 small team on Slack, a repo with issues and an open pull request on GitHub. Use `--empty` for
 blank ones, or `--scenario stripe=empty`.
 
+## The hosted copy
+
+`npm run build:site` builds a landing page and this dashboard into `dist-site/`, with 20 of the 23
+simulators running in the browser and no server. It's for looking around: your own code can't reach
+a browser tab. Kalshi, Modal and Word need Node, so they only run locally.
+
 ## Run it in Docker
 
 ```

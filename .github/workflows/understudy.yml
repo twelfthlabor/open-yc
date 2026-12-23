@@ -26,5 +26,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: npm run build:site
       - run: npm run build:lib
       - run: node lib/cli.js --help

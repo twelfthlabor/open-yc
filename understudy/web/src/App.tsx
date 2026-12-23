@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SAMPLES } from "./samples.ts";
 import { VENDOR_VIEWS, VendorView } from "./VendorViews.tsx";
 
 type Json = any;
@@ -306,12 +307,17 @@ function Calls({ sim, tick }: { sim: SimInfo; tick: number }) {
 
   if (!calls.length) {
     return (
-      <p className="empty">
-        No calls yet. Run your code or agent against <code>{sim.baseUrl}</code> and each request shows up here as it happens.
-      </p>
+      <>
+        <Send key={sim.name} sim={sim} onSent={() => {}} />
+        <p className="empty">
+          No calls yet. Run your code or agent against <code>{sim.baseUrl}</code> and each request shows up here as it happens.
+        </p>
+      </>
     );
   }
   return (
+    <>
+    <Send key={sim.name} sim={sim} onSent={() => setOpen(undefined)} />
     <div className="split">
       <div className="list">
         <input className="filter" placeholder="Filter by method, path or status" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter calls" />
@@ -346,6 +352,42 @@ function Calls({ sim, tick }: { sim: SimInfo; tick: number }) {
         </div>
       )}
     </div>
+    </>
+  );
+}
+
+/** Sends one request to the simulator by hand, starting from one that works. */
+function Send({ sim, onSent }: { sim: SimInfo; onSent: () => void }) {
+  const sample = SAMPLES[sim.name];
+  const [method, setMethod] = useState(sample?.method ?? "GET");
+  const [target, setTarget] = useState(sample?.path ?? "/");
+  const [body, setBody] = useState(sample?.body ?? "");
+  if (!sample) return null;
+  const send = async () => {
+    const [path, query] = target.split("?");
+    // The vendor's own error is an answer too: it shows up in the list like any other call.
+    await api(`/sims/${sim.name}/act`, "POST", { method, path, query: Object.fromEntries(new URLSearchParams(query)), headers: sample.headers, raw: method === "GET" ? "" : body }).catch(() => {});
+    onSent();
+  };
+  return (
+    <form
+      className="send"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+    >
+      <div className="send-line">
+        <select aria-label="Method" value={method} onChange={(e) => setMethod(e.target.value)}>
+          {["GET", "POST", "PUT", "PATCH", "DELETE"].map((m) => (
+            <option key={m}>{m}</option>
+          ))}
+        </select>
+        <input aria-label="Path" value={target} onChange={(e) => setTarget(e.target.value)} spellCheck={false} />
+        <button type="submit">Send request</button>
+      </div>
+      {method !== "GET" && <textarea aria-label="Request body" rows={Math.min(6, Math.max(2, body.split("\n").length))} value={body} onChange={(e) => setBody(e.target.value)} spellCheck={false} />}
+    </form>
   );
 }
 
