@@ -37,8 +37,11 @@ const cables = () => page.locator(".cables g").count();
 await page.waitForFunction(() => document.querySelectorAll(".cables g").length === 5);
 check("the sample is wired up", (await cables()) === 5, `${await cables()} cables`);
 await page.waitForTimeout(800);
+const replay = page.getByRole("button", { name: "Replay it" });
+await replay.click();
+check("the replay goes through the steps to the answer", await page.locator(".gives.came").waitFor({ timeout: 8000 }).then(() => true, () => false) && (await page.locator(".gives code").innerText()).includes("Brass deck lamp"));
 await page.locator(".panel").scrollIntoViewIfNeeded();
-await page.locator("main > section").first().screenshot({ path: join(out, "panel.png") });
+await page.locator(".wiring").screenshot({ path: join(out, "panel.png") });
 
 await page.getByLabel(/^inStock/).check();
 check("ticking a value adds a cable", (await cables()) === 6);

@@ -112,36 +112,38 @@ export function App() {
 
   return (
     <>
-      <header>
-        <p className="mark">patchbay</p>
-        <h1>Use a website once. Your agent can do it from then on.</h1>
-        <p className="lede">Record yourself doing a task in the browser. patchbay works out which requests did it and what each one needs, and gives you a tool that programs and agents can call. No model and no key.</p>
-        <div className="open">
-          <button className="primary" onClick={() => file.current!.click()}>Open a recording</button>
-          <input ref={file} type="file" accept=".har,application/json" hidden onChange={(e) => {
-            void open(e.target.files?.[0]);
-            e.target.value = "";
-          }} />
-          <p>or drop a HAR file on this page. It is read here in your browser and sent nowhere.</p>
-        </div>
-        <details>
-          <summary>How to make a recording</summary>
-          <ol>
-            <li>Open the site signed out, then open your browser's dev tools and choose Network. Tick "Preserve log".</li>
-            <li>Sign in and do the task once, typing something you will recognise.</li>
-            <li>Use the export button in the Network toolbar to save a HAR file.</li>
-          </ol>
-          <p>A HAR file can hold your password and cookies, so don't share it. The tool patchbay makes from it does not contain them.</p>
-        </details>
-        {problem && <p className="problem" role="alert">{problem}</p>}
-      </header>
-
       <main>
-        <section aria-labelledby="wiring">
-          <h2 id="wiring">{work.isSample ? "A sample: " : ""}{work.label}</h2>
-          {last.current && <Panel tool={last.current} />}
-          <p className="key"><span className="input">You give it</span><span className="secret">Your secrets</span><span className="site">Read from the site on each run</span></p>
-        </section>
+        <div className="hero">
+          <div className="pitch">
+            <p className="mark"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="8" cy="9" r="5" /><circle cx="24" cy="23" r="5" /><path d="M8 9C8 26 24 6 24 23" /></svg>patchbay</p>
+            <h1>Use a website once. Your agent can do it from then on.</h1>
+            <p className="lede">Record yourself doing a task in the browser. patchbay works out which requests did it and what each one needs, and gives you a tool that programs and agents can call. No model and no key.</p>
+            <div className="open">
+              <button className="primary" onClick={() => file.current!.click()}>Open a recording</button>
+              <input ref={file} type="file" accept=".har,application/json" hidden onChange={(e) => {
+                void open(e.target.files?.[0]);
+                e.target.value = "";
+              }} />
+              <p>or drop a HAR file on this page. It is read here in your browser and sent nowhere.</p>
+            </div>
+            <details>
+              <summary>How to make a recording</summary>
+              <ol>
+                <li>Open the site signed out, then open your browser's dev tools and choose Network. Tick "Preserve log".</li>
+                <li>Sign in and do the task once, typing something you will recognise.</li>
+                <li>Use the export button in the Network toolbar to save a HAR file.</li>
+              </ol>
+              <p>A HAR file can hold your password and cookies, so don't share it. The tool patchbay makes from it does not contain them.</p>
+            </details>
+            {problem && <p className="problem" role="alert">{problem}</p>}
+          </div>
+
+          <section className="wiring" aria-labelledby="wiring">
+            <h2 id="wiring">{work.isSample ? "A sample: " : ""}{work.label}</h2>
+            {last.current && <Panel key={work.label} tool={last.current} gives={JSON.stringify(answer).slice(0, 400)} />}
+            <p className="key"><span className="input">You give it</span><span className="secret">Your secrets</span><span className="site">Read from the site on each run</span></p>
+          </section>
+        </div>
 
         <div className="bench">
           <section>
