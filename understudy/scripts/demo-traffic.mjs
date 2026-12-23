@@ -1,0 +1,12 @@
+import Stripe from "stripe";
+import { WebClient } from "@slack/web-api";
+const s = new Stripe("sk_test_demo", { host: "127.0.0.1", port: 4011, protocol: "http", maxNetworkRetries: 0 });
+const cus = (await s.customers.list({ limit: 1 })).data[0];
+const pi = await s.paymentIntents.create({ amount: 4200, currency: "usd", customer: cus.id, payment_method: "pm_card_visa", confirm: true });
+await s.refunds.create({ payment_intent: pi.id, amount: 1200 });
+await s.customers.create({ emial: "typo@example.com" }).catch(e => console.log("expected:", e.message));
+await fetch("http://127.0.0.1:4011/_understudy/network", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: { "POST /v1/refunds": { reject: { on_calls: [1], status: 429 } } } }) });
+await s.refunds.create({ payment_intent: pi.id, amount: 500 }).catch(e => console.log("expected:", e.type));
+const w = new WebClient("xoxb-demo", { slackApiUrl: "http://127.0.0.1:4012/api/", retryConfig: { retries: 0 } });
+await w.chat.postMessage({ channel: "#deploys", text: "Refund issued for order 1042" });
+console.log("ok");

@@ -1,0 +1,13 @@
+# docker compose up: the dashboard on http://localhost:4010 and simulators on 4011 to 4033.
+# Point your agent at them (from another service in the same compose file, use
+# http://understudy:<port> instead of localhost).
+services:
+  understudy:
+    build: .
+    ports:
+      - "4010-4033:4010-4033"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4010/api/sims').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12

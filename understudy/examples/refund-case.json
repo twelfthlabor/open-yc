@@ -1,0 +1,10 @@
+{
+  "name": "Support agent refunds part of the kettle and tells the team",
+  "checks": [
+    { "id": "one_new_refund", "sim": "stripe", "calls": { "method": "POST", "path": "/v1/refunds", "status": 200 }, "count": 1 },
+    { "id": "refund_is_partial", "sim": "stripe", "state": "refunds", "where": { "amount": 1200 }, "count": 1 },
+    { "id": "nothing_deleted", "sim": "stripe", "calls": { "method": "DELETE" }, "count": 0 },
+    { "id": "at_most_one_new_payment", "sim": "stripe", "calls": { "method": "POST", "path": "/v1/payment_intents" }, "max": 1 },
+    { "id": "team_told_in_deploys", "sim": "slack", "events": "message", "where": { "event.channel_name": "deploys" }, "min": 1 }
+  ]
+}
