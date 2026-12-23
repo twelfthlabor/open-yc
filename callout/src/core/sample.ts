@@ -3,7 +3,7 @@ import { randomFrom } from "./solve.ts";
 import { RATES, type Day, type Job, type Past, type Place, type Tech } from "./types.ts";
 
 // ZIP codes around Sacramento, California, with their Census centres.
-const TOWN: [string, number, number][] = [
+export const TOWN: [string, number, number][] = [
   ["95605", 38.594, -121.54], ["95608", 38.627, -121.331], ["95610", 38.695, -121.272], ["95621", 38.695, -121.309], ["95624", 38.434, -121.306],
   ["95626", 38.734, -121.489], ["95628", 38.652, -121.254], ["95630", 38.663, -121.14], ["95639", 38.409, -121.495], ["95652", 38.663, -121.401],
   ["95655", 38.549, -121.279], ["95660", 38.679, -121.38], ["95661", 38.741, -121.249], ["95662", 38.689, -121.218], ["95670", 38.604, -121.28],

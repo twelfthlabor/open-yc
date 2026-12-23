@@ -21,6 +21,9 @@ npm install
 npm run dev
 ```
 
+The front page plays a made-up shop's day on a road map: send anyone home and the vans get new routes.
+**Open the board** goes to the dispatcher's own page, `/board`.
+
 It opens with a made-up shop in Sacramento: 8 technicians and 24 jobs. Press **Use this plan**, then
 take someone off for the day, or paste a phone call under **Calls**.
 

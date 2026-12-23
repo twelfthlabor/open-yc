@@ -33,7 +33,29 @@ const lane = (name) => page.locator(".rows > li", { hasText: name });
 const seen = (what) => what.waitFor({ timeout: 8000 }).then(() => true, () => false);
 const shot = (name) => page.screenshot({ path: join(out, `${name}.png`) });
 
+// The front page plays a day.
 await page.goto(base);
+const clockNow = () => page.locator(".clock time").innerText();
+await page.locator(".vans .driving").first().waitFor();
+const early = await clockNow();
+await page.waitForTimeout(1500);
+check("the front page's day moves on", (await clockNow()) !== early, `${early} to ${await clockNow()}`);
+await button("Send Carla home sick").click();
+check("sending Carla home moves her jobs", /jobs have someone new/.test(await page.locator(".news h2").innerText()));
+check("and leaves none with her", (await lane("Carla Reyes").locator(".job").count()) === 0 && /^24 of 24/.test(await page.locator(".sum").innerText()));
+await button("Pause").click();
+const stopped = await clockNow();
+await page.waitForTimeout(600);
+check("the day can be paused", (await clockNow()) === stopped);
+await button("Send Ben Oduya home").click();
+await page.locator(".news h2", { hasText: "Ben left" }).waitFor();
+check("a second person can go", (await page.locator(".vans .off").count()) === 2);
+await shot("0-front");
+await button("Start the day again").click();
+check("the day starts again", await seen(button("Send Carla home sick")));
+await page.getByRole("link", { name: "Open the board" }).first().click();
+await page.waitForURL("**/board");
+
 check("the sample shop opens with nobody assigned", (await figure("On the board")) === "0 of 24 jobs");
 await seen(button("Use this plan"));
 await shot("1-plan");
