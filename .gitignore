@@ -11,3 +11,4 @@ __pycache__/
 .DS_Store
 e2e-out/
 .vercel
+*.stackdump
