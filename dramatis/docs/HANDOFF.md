@@ -1,6 +1,6 @@
 # dramatis: where this stands
 
-Written 2026-11-07, updated 2026-12-22. Read this first if you are picking the project up.
+Written 2026-11-07, updated 2026-12-23. Read this first if you are picking the project up.
 
 ## The goal
 
@@ -10,7 +10,8 @@ The backend and behavior should match Audora.
 
 ## State of the work
 
-Committed on the branch `dramatis` with a pull request open. **Not deployed yet.** Follow
+Committed on the branch `dramatis` with a pull request open. The hosted build is live at
+https://dramatis-one.vercel.app. Follow
 `~/.claude/CLAUDE.md`: no AI attribution in commits or PRs, because a co-author trailer has blocked a
 PR before.
 
@@ -23,6 +24,7 @@ PR before.
 | `npm run build`, `npm run build:hosted` | Both build |
 | `npm run e2e` (server mode, real browser, real speech model) | All pass |
 | `node e2e/drive.mjs --url <vite preview> --hosted` (speech in the browser) | All pass |
+| `node e2e/drive.mjs --url https://dramatis-one.vercel.app --hosted` (2026-12-23) | All pass |
 | `npm run eval:attribution` | 69.0% overall, 68.7% on the 14 held-out novels. The rules before this scored 61.2% and 62.7% with the same scorer |
 
 To rerun the hosted test: `npx vite build --mode hosted`, then
@@ -41,13 +43,10 @@ the HLS playlist, share links and email sign-in.
    imports (`link.ts`, `api/import.ts`) were checked for SSRF: only the listed sites are fetched, and
    every redirect is checked again.
 2. **Merge the pull request.**
-3. **Deploy the hosted build to Vercel.** `vercel.json` is written but has **never been deployed**.
-   Check these on the real URL:
-   - The `api/import.ts` function builds. It imports `.ts` paths, so it may need bundling.
-   - The Content-Security-Policy allows the voice model download, including Hugging Face's redirect hosts,
-     and the WASM runtime. The local preview does not send these headers, so they are untested.
-   - A link import works from a data center. Sites may refuse more often there.
-4. **Update the root `README.md` row** with the deployed link. Its Live app column says not deployed yet.
+3. **Done 2026-12-23: deployed to Vercel**, project `dramatis`. On the real URL the full hosted e2e passes,
+   voice model download included, and a Wattpad story imports. A push does not deploy: run
+   `npx vercel deploy --prod` in `dramatis/`.
+4. **Done: the root `README.md` row** has the link.
 5. **Measure the Claude pass** if the owner approves the spend. It has never run against the real API.
 
 ## Decisions already made

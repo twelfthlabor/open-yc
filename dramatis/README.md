@@ -10,7 +10,7 @@ machine, or in your own browser on the hosted site.
 **Not affiliated with Audora.** This is an independent rebuild of the same jobs, using none of its
 code, name, art or copy. What Audora does, as I observed it, is in [docs/RESEARCH.md](docs/RESEARCH.md).
 
-Picking this project up? Start with [docs/HANDOFF.md](docs/HANDOFF.md). It is not deployed yet.
+Picking this project up? Start with [docs/HANDOFF.md](docs/HANDOFF.md). The hosted copy is at [dramatis-one.vercel.app](https://dramatis-one.vercel.app).
 
 ## Run it
 
