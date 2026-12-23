@@ -94,6 +94,8 @@ await page.getByLabel("Load jobs").setInputFiles(file("jobs.csv", "Customer,ZIP,
 await seen(page.getByText("jobs.csv: 2 rows loaded"));
 await button("Board").click();
 check("the made-up sales records are gone", (await figure("Likely sales")) === "No records yet");
+await page.getByLabel("Time now").fill("23:00");
+check("late at night it says nobody can take the jobs, and what to do", await seen(page.getByText("Nobody can take the 2 jobs that are waiting")));
 await page.getByLabel("Time now").fill("07:30");
 await button("Use this plan").click();
 check("the shop's own day gets planned", (await figure("On the board")) === "2 of 2 jobs" && (await lane("Kim Bell").getByRole("button", { name: /No heat/ }).count()) === 1);

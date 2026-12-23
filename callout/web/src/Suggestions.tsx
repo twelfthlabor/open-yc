@@ -24,6 +24,8 @@ export function Suggestions({ day, list, change, choose, openShop }: Props) {
   const jobs = new Map(day.jobs.map((j) => [j.id, j]));
   const names = new Map(day.techs.map((t) => [t.id, t.name]));
   const shown = list?.filter((s) => !refused.includes(key(s)));
+  const held = new Set(Object.values(day.routes).flat());
+  const waiting = day.jobs.filter((j) => j.status === "open" && !held.has(j.id)).length;
   const fresh = !Object.values(day.routes).some((r) => r.length);
 
   const title = (s: Suggestion) => {
@@ -46,6 +48,7 @@ export function Suggestions({ day, list, change, choose, openShop }: Props) {
       <p role="status" className="hidden">{shown ? count(shown.length, "suggestion") : ""}</p>
       {!shown ? <p className="hint">Working it out.</p>
         : !day.techs.length || !day.jobs.length ? <p>Load your technicians and today's jobs, and a plan shows up here. <button className="link" onClick={openShop}>Open Shop</button></p>
+        : !shown.length && waiting ? <p>Nobody can take the {count(waiting, "job")} that {waiting === 1 ? "is" : "are"} waiting. Open one to see why. If this is for another day, set the time to when that day starts.</p>
         : !shown.length ? <p>Nothing worth changing right now. When a job runs over, someone goes home or a new call comes in, the fix shows up here.</p>
         : (
           <>
