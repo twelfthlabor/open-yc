@@ -36,7 +36,7 @@ blank ones, or `--scenario stripe=empty`.
 
 ## The hosted copy
 
-`npm run build:site` builds a landing page and this dashboard into `dist-site/`, with 20 of the 23
+It's at [understudy-nine-silk.vercel.app](https://understudy-nine-silk.vercel.app). `npm run build:site` builds a landing page and this dashboard into `dist-site/`, with 20 of the 23
 simulators running in the browser and no server. It's for looking around: your own code can't reach
 a browser tab. Kalshi, Modal and Word need Node, so they only run locally.
 
