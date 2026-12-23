@@ -10,6 +10,7 @@ companies they are modeled on. Company names appear only to describe the product
 | Project | Live app | Modeled on | What it does | Stack |
 |---|---|---|---|---|
 | [aiwarden](./aiwarden) | [aiwarden-gamma.vercel.app](https://aiwarden-gamma.vercel.app) (read-only demo fleet) | Traceforce (YC S26), "CrowdStrike for AI agents" | Endpoint visibility and guardrails for AI apps, coding agents, MCP servers and browser AI. Inventory, risk findings, token usage and cost, pre-execution guard hooks, browser DLP extension, fleet web console, alerts and MCP scanning. | Python (stdlib), React console, MV3 extension |
+| [callout](./callout) | [callout-tan-nine.vercel.app](https://callout-tan-nine.vercel.app) | Fleety (YC F26), AI dispatcher for plumbing and HVAC companies | Decides which technician goes to which job from skills, drive time, arrival windows and who sells what, says why, and suggests changes when the day changes. Checks bookings and reads call transcripts. Runs in the browser, with no model or key. | TypeScript, React, Vite |
 | [backchannel](./backchannel) | [backchannel-demo-ruby.vercel.app](https://backchannel-demo-ruby.vercel.app) (replay of a recorded run) | Agent FM (YC F26), "one group chat to hear and steer your coding agents" | One channel for all your Claude Code and Codex sessions: progress digests, decisions, assumptions, failing tests and blockers, read aloud if you want. Replies reach the agent through its hook. Token spend by provider, model, session and day. Verified on real agent runs. | TypeScript (Node stdlib server), React, Vite |
 | [visa-navigator](./visa-navigator) | [visa-ai-application.vercel.app](https://visa-ai-application.vercel.app) | Veeza AI (YC F26), AI tourist visa service | Plans and prepares tourist visa applications: requirement checklists from official sources, filled forms, cover letter, itinerary, document checks, appointment help and a reviewer packet. Encrypted on your device. | TypeScript, React, Vite |
 
@@ -18,6 +19,7 @@ companies they are modeled on. Company names appear only to describe the product
 ```
 aiwarden/          python package, web console, browser extension   (cd aiwarden && pip install -e ".[dev]" && pytest)
 backchannel/       local server, hook, web app                       (cd backchannel && npm install && npm test)
+callout/           web app                               (cd callout && npm install && npm run dev)
 visa-navigator/    web app                               (cd visa-navigator && npm install && npm run dev)
 ```
 
