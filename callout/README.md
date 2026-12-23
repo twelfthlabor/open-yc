@@ -16,7 +16,7 @@ does and [docs/PARITY.md](docs/PARITY.md) for what this one matches.
 
 ## Try it
 
-Needs Node 22.18 or newer.
+It's live at [callout-tan-nine.vercel.app](https://callout-tan-nine.vercel.app). To run it yourself you need Node 22.18 or newer:
 
 ```
 npm install
