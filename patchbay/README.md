@@ -15,7 +15,7 @@ does and [docs/PARITY.md](docs/PARITY.md) for what this one matches.
 
 ## Try it
 
-Needs Node 22.18 or newer.
+The web page is live at [patchbay-ivory.vercel.app](https://patchbay-ivory.vercel.app). To run it yourself you need Node 22.18 or newer:
 
 ```
 npm install
